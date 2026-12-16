@@ -181,6 +181,81 @@ def test_frontmatter_error_render():
     )
 
 
+def test_declaration_line_is_hidden():
+    recipe = parse("$! @{cheese = 150:g} #pot\n\nMelt the @cheese in the #pot.")
+    declaration, step = recipe.steps
+    assert declaration.hidden == [(0, len(declaration.text))]
+    assert names(declaration.ingredients) == ["cheese"]
+    assert names(declaration.cookware) == ["pot"]
+    assert step.hidden == []
+
+
+def test_hidden_runs_until_line_break():
+    step = parse("Add salt.\n  $! @salt\nStir well.").steps[0]
+    assert [step.text[slice(*h)] for h in step.hidden] == ["$! @salt"]
+    assert names(step.ingredients) == ["salt"]
+
+
+def test_multiple_hidden_lines_in_one_step():
+    step = parse("$! @a\n$!   @b #c  \nMix.").steps[0]
+    assert [step.text[slice(*h)] for h in step.hidden] == ["$! @a", "$!   @b #c  "]
+    assert names(step.ingredients) == ["a", "b"]
+
+
+def test_empty_declaration():
+    assert parse("$!").steps[0].hidden == [(0, 2)]
+
+
+def test_escaped_dollar_bang_is_literal():
+    step = parse("\\$! @salt").steps[0]
+    assert step.hidden == []
+
+
+@pytest.mark.parametrize("source", ["Add salt $! @salt", "Costs 5$! @salt", "Stir.\nThen $! @a"])
+def test_mid_line_dollar_bang_raises(source):
+    with pytest.raises(KaboaSyntaxError) as info:
+        parse(source)
+    error = info.value
+    assert error.message == "misplaced declaration marker"
+    assert error.source[slice(*error.span)] == "$!"
+
+
+@pytest.mark.parametrize(
+    ("source", "message", "highlighted"),
+    [
+        ("$! add some @flour", "unexpected text in declaration", "add some"),
+        ("$! @flour, @water", "unexpected text in declaration", ","),
+        ("$! @flour and", "unexpected text in declaration", "and"),
+        ("$! @flour@water", "unexpected text in declaration", "@water"),
+        ("$! @ flour", "unexpected text in declaration", "@ flour"),
+        ("$! @a $! @b", "unexpected text in declaration", "$!"),
+        ("$! @{unclosed\nnext line}", "unclosed brace", "{"),
+        ("$! @{x = 1}}", "unmatched closing brace", "}"),
+        ("$! #{pot = 2}", "cookware cannot have an amount", "= 2"),
+    ],
+)
+def test_invalid_declaration_raises(source, message, highlighted):
+    with pytest.raises(KaboaSyntaxError) as info:
+        parse(source)
+    error = info.value
+    assert error.message == message
+    assert error.source[slice(*error.span)] == highlighted
+
+
+def test_declaration_error_render():
+    with pytest.raises(KaboaSyntaxError) as info:
+        parse("Fine.\n\n$! @flour and @water", "r.kaboa")
+    assert info.value.render() == (
+        "error: unexpected text in declaration\n"
+        " --> r.kaboa:3:11\n"
+        "  |\n"
+        "3 | $! @flour and @water\n"
+        "  |           ^^^ only ingredients and cookware may follow `$!`\n"
+        "  |\n"
+        "  = help: the rest of the line is not rendered; move this text to another line"
+    )
+
+
 def test_escaped_sigil_is_not_an_element():
     step = parse("A literal \\@{ and \\#pot.").steps[0]
     assert step.ingredients == []

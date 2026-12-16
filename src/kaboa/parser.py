@@ -14,6 +14,8 @@ _FRONTMATTER_CLOSE = re.compile(r"^---[ \t]*\r?$", re.MULTILINE)
 _STEP_SEPARATOR = re.compile(r"\n\s*\n")
 # Candidate starts only; not after a word character (e-mail addresses, `&#39;`) or a backslash (escape).
 _START = re.compile(r"(?<![\w&\\])[@#](?=[^\W\d]|\{)")
+_HIDDEN = re.compile(r"^\s*(\$!)", re.MULTILINE)
+_BANG = re.compile(r"(?<!\\)\$!")
 
 # Matched from the character after the sigil; the match may be a prefix of the text.
 _GRAMMAR = Grammar(
@@ -52,6 +54,8 @@ class Step:
     text: str
     ingredients: list[Ingredient] = field(default_factory=list)
     cookware: list[Cookware] = field(default_factory=list)
+    # Spans into `text` from a `$!` to the end of its line; not to be rendered.
+    hidden: list[tuple[int, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -213,45 +217,95 @@ def _extract_name(node: Node) -> str | None:
     return re.sub(r"\\([{}])", r"\1", name.strip())
 
 
+def _match_element(
+    source: str, offset: int, text: str, match: re.Match[str], path: str | None
+) -> tuple[bool, str, tuple[int, int]]:
+    """Parse the element at the sigil `match`; returns (is_ingredient, name, used_at)."""
+    is_ingredient = text[match.start()] == "@"
+    rule = _GRAMMAR["ingredient" if is_ingredient else "cookware"]
+    try:
+        node = rule.match(text, match.end())
+    except ParseError:
+        raise _diagnose(
+            source, offset, text, match.end(), is_ingredient, path
+        ) from None
+    name = _extract_name(node)
+    assert name is not None
+    used_at = (match.start(), node.end)
+    if not name:
+        raise KaboaSyntaxError(
+            "missing name",
+            source,
+            (offset + used_at[0], offset + used_at[1]),
+            "the name is empty",
+            path=path,
+        )
+    if text[node.end : node.end + 1] == "}":
+        raise KaboaSyntaxError(
+            "unmatched closing brace",
+            source,
+            (offset + node.end, offset + node.end + 1),
+            "this brace has no matching `{`",
+            path=path,
+            help="write `\\}` for a literal `}`",
+        )
+    return is_ingredient, name, used_at
+
+
+def _check_declaration(
+    source: str, offset: int, text: str, line_end: int, hidden_at: int, path: str | None
+) -> None:
+    """Ensure only elements and whitespace follow the `$!` at `hidden_at`."""
+    # Cutting at the line end keeps elements from reaching into the next line.
+    line = text[:line_end]
+    pos = hidden_at + 2
+    while True:
+        match = _START.search(line, pos)
+        gap = line[pos : match.start() if match else len(line)]
+        if gap.strip():
+            gap_start = offset + pos + len(gap) - len(gap.lstrip())
+            raise KaboaSyntaxError(
+                "unexpected text in declaration",
+                source,
+                (gap_start, gap_start + len(gap.strip())),
+                "only ingredients and cookware may follow `$!`",
+                path=path,
+                help="the rest of the line is not rendered; move this text to another line",
+            )
+        if match is None:
+            return
+        _, _, used_at = _match_element(source, offset, line, match, path)
+        pos = used_at[1]
+
+
 def _parse_step(source: str, start: int, end: int, path: str | None) -> Step:
     text = source[start:end]
     step = Step(text)
+    for hidden in _HIDDEN.finditer(text):
+        line_end = text.find("\n", hidden.end())
+        line_end = len(text) if line_end == -1 else line_end
+        _check_declaration(source, start, text, line_end, hidden.start(1), path)
+        step.hidden.append((hidden.start(1), line_end))
+    line_starts = {hidden_start for hidden_start, _ in step.hidden}
+    for bang in _BANG.finditer(text):
+        if bang.start() not in line_starts:
+            raise KaboaSyntaxError(
+                "misplaced declaration marker",
+                source,
+                (start + bang.start(), start + bang.end()),
+                "`$!` is only allowed at the start of a line",
+                path=path,
+                help="write `\\$!` for a literal `$!`",
+            )
     pos = 0
     # Amounts are matched by the grammar but not stored yet.
     while (match := _START.search(text, pos)) is not None:
-        is_ingredient = text[match.start()] == "@"
-        rule = _GRAMMAR["ingredient" if is_ingredient else "cookware"]
-        try:
-            node = rule.match(text, match.end())
-        except ParseError:
-            raise _diagnose(
-                source, start, text, match.end(), is_ingredient, path
-            ) from None
-        name = _extract_name(node)
-        assert name is not None
-        used_at = (match.start(), node.end)
-        if not name:
-            raise KaboaSyntaxError(
-                "missing name",
-                source,
-                (start + used_at[0], start + used_at[1]),
-                "the name is empty",
-                path=path,
-            )
-        if text[node.end : node.end + 1] == "}":
-            raise KaboaSyntaxError(
-                "unmatched closing brace",
-                source,
-                (start + node.end, start + node.end + 1),
-                "this brace has no matching `{`",
-                path=path,
-                help="write `\\}` for a literal `}`",
-            )
+        is_ingredient, name, used_at = _match_element(source, start, text, match, path)
         if is_ingredient:
             step.ingredients.append(Ingredient(name, used_at))
         else:
             step.cookware.append(Cookware(name, used_at))
-        pos = node.end
+        pos = used_at[1]
     return step
 
 
