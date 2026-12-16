@@ -129,8 +129,8 @@ def test_error_render_color():
     with pytest.raises(KaboaSyntaxError) as info:
         parse("Add @{oops")
     rendered = info.value.render(color=True)
-    assert "\x1b[1;31merror\x1b[0m" in rendered
-    assert "\x1b[1;31m^ this brace is never closed\x1b[0m" in rendered
+    assert "\x1b[31;1merror\x1b[0m" in rendered
+    assert "\x1b[31;1m^ this brace is never closed\x1b[0m" in rendered
 
 
 def test_escaped_sigil_is_not_an_element():

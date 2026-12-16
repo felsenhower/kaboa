@@ -1,11 +1,7 @@
 import os
 from typing import TextIO
 
-_RESET = "\x1b[0m"
-_BOLD = "1"
-_RED = "1;31"
-_BLUE = "1;34"
-_CYAN = "1;36"
+from colors import color as ansi
 
 
 def use_color(stream: TextIO) -> bool:
@@ -35,8 +31,8 @@ class KaboaSyntaxError(Exception):
         self.help = help
 
     def render(self, *, color: bool = False) -> str:
-        def paint(text: str, code: str) -> str:
-            return f"\x1b[{code}m{text}{_RESET}" if color else text
+        def paint(text: str, fg: str | None = None) -> str:
+            return ansi(text, fg=fg, style="bold") if color else text
 
         start, end = self.span
         source = self.source
@@ -54,19 +50,19 @@ class KaboaSyntaxError(Exception):
         width = len(line[column : end - line_start].expandtabs(4)) or 1
 
         pad = " " * len(str(line_no))
-        bar = paint("|", _BLUE)
-        underline = paint("^" * width + (f" {self.label}" if self.label else ""), _RED)
+        bar = paint("|", "blue")
+        underline = paint("^" * width + (f" {self.label}" if self.label else ""), "red")
         lines = [
-            f"{paint('error', _RED)}{paint(': ' + self.message, _BOLD)}",
-            f"{pad}{paint('-->', _BLUE)} {self.path or '<input>'}:{line_no}:{column + 1}",
+            f"{paint('error', 'red')}{paint(': ' + self.message)}",
+            f"{pad}{paint('-->', 'blue')} {self.path or '<input>'}:{line_no}:{column + 1}",
             f"{pad} {bar}",
-            f"{paint(str(line_no), _BLUE)} {bar} {line.expandtabs(4)}",
+            f"{paint(str(line_no), 'blue')} {bar} {line.expandtabs(4)}",
             f"{pad} {bar} {' ' * indent}{underline}",
         ]
         if self.help:
             lines += [
                 f"{pad} {bar}",
-                f"{pad} {paint('=', _BLUE)} {paint('help', _CYAN)}: {self.help}",
+                f"{pad} {paint('=', 'blue')} {paint('help', 'cyan')}: {self.help}",
             ]
         return "\n".join(lines)
 
