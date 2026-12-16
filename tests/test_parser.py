@@ -1,3 +1,5 @@
+import pytest
+
 from kaboa.parser import parse
 
 INSTANT_COFFEE = """\
@@ -14,6 +16,10 @@ Pour the boiling water over the @instant_coffee.
 """
 
 
+def names(elements):
+    return [e.name for e in elements]
+
+
 def test_frontmatter():
     recipe = parse(INSTANT_COFFEE)
     assert recipe.metadata == {"title": "Instant Coffee", "amount": 1}
@@ -27,18 +33,70 @@ def test_no_frontmatter():
 
 def test_steps():
     recipe = parse(INSTANT_COFFEE)
-    assert [s.ingredients for s in recipe.steps] == [
+    assert [names(s.ingredients) for s in recipe.steps] == [
         ["instant coffee"],
         ["water"],
         ["instant coffee"],
     ]
-    assert [s.cookware for s in recipe.steps] == [[], ["kettle"], []]
+    assert [names(s.cookware) for s in recipe.steps] == [[], ["kettle"], []]
 
 
-def test_braced_names():
-    step = parse("Add @{strawberry puree = 500:g} to a #{large pot}.").steps[0]
-    assert step.ingredients == ["strawberry puree"]
-    assert step.cookware == ["large pot"]
+def test_spans():
+    step = parse(INSTANT_COFFEE).steps[1]
+    (water,) = step.ingredients
+    (kettle,) = step.cookware
+    assert step.text[slice(*water.used_at)] == "@water"
+    assert step.text[slice(*kettle.used_at)] == "#kettle"
+
+
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("@{strawberry puree}", "strawberry puree"),
+        ("@{eggs = 2}", "eggs"),
+        ("@{flour = 500:g}", "flour"),
+        ("@{sugar = 1-2:tbsp}", "sugar"),
+        ("@{water = ~1:cup}", "water"),
+        ("@{{strawberry puree} = 500:g}", "strawberry puree"),
+        ("@{salt = 1:{heaped tbsp}}", "salt"),
+        ("@{**freshly** roasted coffee}", "**freshly** roasted coffee"),
+        ("@{a \\{ b \\}}", "a { b }"),
+        ("@{{a {b {c}}}}", "a {b {c}}"),
+        ("@{x = {a {b {c}}}:{d {e}}}", "x"),
+    ],
+)
+def test_braced_ingredients(source, name):
+    step = parse(f"Add {source} now.").steps[0]
+    (ingredient,) = step.ingredients
+    assert ingredient.name == name
+    assert step.text[slice(*ingredient.used_at)] == source
+
+
+def test_braced_cookware():
+    step = parse("Use a #{large pot} and #{{big pan}}.").steps[0]
+    assert names(step.cookware) == ["large pot", "big pan"]
+    assert [step.text[slice(*c.used_at)] for c in step.cookware] == [
+        "#{large pot}",
+        "#{{big pan}}",
+    ]
+
+
+def test_simple_ingredient_stops_at_punctuation():
+    step = parse("Add @salt, @pepper.").steps[0]
+    assert names(step.ingredients) == ["salt", "pepper"]
+
+
+@pytest.mark.parametrize("source", ["@{unclosed", "@{}", "@{ = 2}", "#{pot = 2}"])
+def test_malformed_is_ignored(source):
+    step = parse(f"Add {source}").steps[0]
+    assert step.ingredients == []
+    assert step.cookware == []
+
+
+def test_no_nested_elements_inside_braces():
+    step = parse("Add @{a #b} here.").steps[0]
+    assert names(step.ingredients) == ["a #b"]
+    assert step.cookware == []
 
 
 def test_ignores_email_and_entities():
