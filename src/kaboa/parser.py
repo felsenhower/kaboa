@@ -10,7 +10,7 @@ from parsimonious.nodes import Node
 
 from kaboa.errors import KaboaSyntaxError
 
-_FRONTMATTER = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.DOTALL)
+_FRONTMATTER_CLOSE = re.compile(r"^---[ \t]*\r?$", re.MULTILINE)
 _STEP_SEPARATOR = re.compile(r"\n\s*\n")
 # Candidate starts only; not after a word character (e-mail addresses, `&#39;`) or a backslash (escape).
 _START = re.compile(r"(?<![\w&\\])[@#](?=[^\W\d]|\{)")
@@ -60,13 +60,68 @@ class Recipe:
     steps: list[Step]
 
 
-def split_frontmatter(source: str) -> tuple[dict[str, Any], int]:
+_YAML_KINDS = {
+    list: "a list",
+    str: "a string",
+    bool: "a boolean",
+    int: "a number",
+    float: "a number",
+}
+
+
+def split_frontmatter(
+    source: str, path: str | None = None
+) -> tuple[dict[str, Any], int]:
     """Return the metadata and the offset in `source` where the body starts."""
-    match = _FRONTMATTER.match(source)
-    if match is None:
+    if not source.startswith("---"):
         return {}, 0
-    metadata = yaml.safe_load(match.group(1)) or {}
-    return metadata, match.end()
+
+    def error(message, span, label, help=None):
+        return KaboaSyntaxError(message, source, span, label, path=path, help=help)
+
+    first_line_end = source.find("\n")
+    if first_line_end == -1:
+        first_line_end = len(source)
+    if source[3:first_line_end].strip():
+        raise error(
+            "invalid front matter delimiter",
+            (0, first_line_end),
+            "the opening delimiter must be a line containing only `---`",
+        )
+
+    yaml_start = first_line_end + 1
+    closing = _FRONTMATTER_CLOSE.search(source, yaml_start)
+    if closing is None:
+        raise error(
+            "unclosed front matter",
+            (0, 3),
+            "front matter starts here but is never closed",
+            "close it with a line containing only `---`",
+        )
+
+    yaml_text = source[yaml_start : closing.start()]
+    try:
+        data = yaml.safe_load(yaml_text)
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        at = yaml_start + mark.index if mark else 0
+        # Errors at the end of the stream would otherwise point at the closing `---`.
+        at = min(at, len(source[: closing.start()].rstrip()) - 1)
+        problem = getattr(exc, "problem", None) or str(exc)
+        label = problem.splitlines()[0] if problem else "invalid YAML"
+        raise error("invalid YAML in front matter", (at, at + 1), label) from None
+
+    if data is None:
+        data = {}
+    elif not isinstance(data, dict):
+        content_start = yaml_start + len(yaml_text) - len(yaml_text.lstrip())
+        kind = _YAML_KINDS.get(type(data), "a value")
+        raise error(
+            "front matter must be a mapping",
+            (content_start, yaml_start + len(yaml_text.rstrip())),
+            f"expected keys with values, found {kind}",
+        )
+    return data, min(closing.end() + 1, len(source))
 
 
 def _split_steps(source: str, body_start: int) -> Iterator[tuple[int, int]]:
@@ -202,7 +257,7 @@ def _parse_step(source: str, start: int, end: int, path: str | None) -> Step:
 
 def parse(source: str, path: str | None = None) -> Recipe:
     """Parse a recipe; raises `KaboaSyntaxError` on malformed elements."""
-    metadata, body_start = split_frontmatter(source)
+    metadata, body_start = split_frontmatter(source, path)
     steps = [
         _parse_step(source, start, end, path)
         for start, end in _split_steps(source, body_start)

@@ -136,6 +136,44 @@ def test_error_render_color():
     assert "\x1b[31;1m^ this brace is never closed\x1b[0m" in rendered
 
 
+def test_empty_frontmatter():
+    recipe = parse("---\n---\nAdd @salt.")
+    assert recipe.metadata == {}
+    assert names(recipe.steps[0].ingredients) == ["salt"]
+
+
+@pytest.mark.parametrize(
+    ("source", "message", "highlighted"),
+    [
+        ("---\ntitle: x\n\nAdd @salt.", "unclosed front matter", "---"),
+        ("---x\ntitle: x\n---\n", "invalid front matter delimiter", "---x"),
+        ("---\ntitle: a: b\n---\n", "invalid YAML in front matter", ":"),
+        ("---\n\tfoo: 1\n---\n", "invalid YAML in front matter", "\t"),
+        ("---\ntitle: [oops\n---\n", "invalid YAML in front matter", "s"),
+        ("---\n- a\n- b\n---\n", "front matter must be a mapping", "- a\n- b"),
+        ("---\njust text\n---\n", "front matter must be a mapping", "just text"),
+    ],
+)
+def test_malformed_frontmatter_raises(source, message, highlighted):
+    with pytest.raises(KaboaSyntaxError) as info:
+        parse(source)
+    error = info.value
+    assert error.message == message
+    assert error.source[slice(*error.span)] == highlighted
+
+
+def test_frontmatter_error_render():
+    with pytest.raises(KaboaSyntaxError) as info:
+        parse("---\ntitle: a: b\n---\n", "r.kaboa")
+    assert info.value.render() == (
+        "error: invalid YAML in front matter\n"
+        " --> r.kaboa:2:9\n"
+        "  |\n"
+        "2 | title: a: b\n"
+        "  |         ^ mapping values are not allowed here"
+    )
+
+
 def test_escaped_sigil_is_not_an_element():
     step = parse("A literal \\@{ and \\#pot.").steps[0]
     assert step.ingredients == []
