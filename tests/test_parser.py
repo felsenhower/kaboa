@@ -100,6 +100,9 @@ def test_simple_ingredient_stops_at_punctuation():
         ("@{ = 2}", "missing name", "="),
         ("#{pot = 2}", "cookware cannot have an amount", "= 2"),
         ("#{pot = {2 {x}} }", "cookware cannot have an amount", "= {2 {x}}"),
+        ("@water}", "unmatched closing brace", "}"),
+        ("@{water}}", "unmatched closing brace", "}"),
+        ("#pot}", "unmatched closing brace", "}"),
     ],
 )
 def test_malformed_raises(source, message, highlighted):

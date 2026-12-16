@@ -183,6 +183,15 @@ def _parse_step(source: str, start: int, end: int, path: str | None) -> Step:
                 "the name is empty",
                 path=path,
             )
+        if text[node.end : node.end + 1] == "}":
+            raise KaboaSyntaxError(
+                "unmatched closing brace",
+                source,
+                (start + node.end, start + node.end + 1),
+                "this brace has no matching `{`",
+                path=path,
+                help="write `\\}` for a literal `}`",
+            )
         if is_ingredient:
             step.ingredients.append(Ingredient(name, used_at))
         else:
