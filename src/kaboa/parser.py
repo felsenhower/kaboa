@@ -21,7 +21,7 @@ _GRAMMAR = Grammar(
     ingredient      = simple / braced
     cookware        = simple / cookware_braced
     simple          = ~r"[^\W\d]\w*"
-    braced          = "{" ws name ws ("=" amount)? "}"
+    braced          = "{" ws name ws (("=-" / "=") amount)? "}"
     cookware_braced = "{" ws name ws "}"
     name            = name_wrapped / name_plain
     name_wrapped    = group &(ws ("=" / "}"))
