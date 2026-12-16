@@ -1,7 +1,7 @@
 import pytest
 
 from kaboa.errors import KaboaSyntaxError
-from kaboa.parser import parse
+from kaboa.parser import Amount, parse
 
 INSTANT_COFFEE = """\
 ---
@@ -204,6 +204,61 @@ def test_multiple_hidden_lines_in_one_step():
 
 def test_empty_declaration():
     assert parse("$!").steps[0].hidden == [(0, 2)]
+
+
+@pytest.mark.parametrize(
+    ("source", "amount"),
+    [
+        ("@salt", None),
+        ("@{salt}", None),
+        ("@{flour = 500:g}", Amount("500:g", False)),
+        ("@{{strawberry puree} = 500:g}", Amount("500:g", False)),
+        ("@{salt = 1:{heaped tbsp}}", Amount("1:{heaped tbsp}", False)),
+        ("@{sugar = ~1-2:tbsp}", Amount("~1-2:tbsp", False)),
+        ("@{cheese =- 50:g}", Amount("50:g", True)),
+        ("@{cheese =-}", Amount("", True)),
+    ],
+)
+def test_amounts(source, amount):
+    (usage,) = parse(f"Add {source}.").steps[0].ingredients
+    assert usage.amount == amount
+
+
+@pytest.mark.parametrize("source", ["@{flour =}", "@{flour = }"])
+def test_missing_amount_raises(source):
+    with pytest.raises(KaboaSyntaxError) as info:
+        parse(f"Add {source}")
+    error = info.value
+    assert error.message == "missing amount"
+    assert error.source[slice(*error.span)] == "="
+
+
+def test_recipe_ingredients():
+    recipe = parse(INSTANT_COFFEE)
+    assert list(recipe.ingredients) == ["instant coffee", "water"]
+    coffee = recipe.ingredients["instant coffee"]
+    assert [u.step for u in coffee.usages] == [0, 2]
+    assert coffee.declared_at.step == 0
+    step = recipe.steps[0]
+    assert step.text[slice(*coffee.declared_at.usage.used_at)] == "@instant_coffee"
+
+
+def test_first_usage_is_the_declaration_even_when_hidden():
+    recipe = parse("$! @{cheese = 150:g}\n\nSprinkle @{cheese =- 50:g}.\n\nMelt @cheese.")
+    cheese = recipe.ingredients["cheese"]
+    assert cheese.declared_at.step == 0
+    assert [u.usage.amount for u in cheese.usages] == [
+        Amount("150:g", False),
+        Amount("50:g", True),
+        None,
+    ]
+
+
+def test_ingredient_identity_ignores_case_and_spacing():
+    recipe = parse("Add @Water and @{water} and @{  WATER }.")
+    assert list(recipe.ingredients) == ["water"]
+    assert recipe.ingredients["water"].name == "Water"
+    assert len(recipe.ingredients["water"].usages) == 3
 
 
 def test_escaped_dollar_bang_is_literal():

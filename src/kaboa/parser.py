@@ -23,7 +23,8 @@ _GRAMMAR = Grammar(
     ingredient      = simple / braced
     cookware        = simple / cookware_braced
     simple          = ~r"[^\W\d]\w*"
-    braced          = "{" ws name ws (("=-" / "=") amount)? "}"
+    braced          = "{" ws name ws (operator amount)? "}"
+    operator        = "=-" / "="
     cookware_braced = "{" ws name ws "}"
     name            = name_wrapped / name_plain
     name_wrapped    = group &(ws ("=" / "}"))
@@ -36,32 +37,70 @@ _GRAMMAR = Grammar(
 )
 
 
+Span = tuple[int, int]
+
+
 @dataclass(frozen=True)
-class Ingredient:
+class Amount:
+    # Raw text after the operator, not parsed yet; empty means "the rest".
+    text: str
+    # `=-` takes a part of the total; `=` adds to it.
+    is_part: bool
+
+
+@dataclass(frozen=True)
+class IngredientUsage:
     name: str
-    # (start, end) offsets into `Step.text`, sigil included.
-    used_at: tuple[int, int]
+    # Offsets into `Step.text`, sigil included.
+    used_at: Span
+    amount: Amount | None = None
 
 
 @dataclass(frozen=True)
 class Cookware:
     name: str
-    used_at: tuple[int, int]
+    used_at: Span
 
 
 @dataclass
 class Step:
     text: str
-    ingredients: list[Ingredient] = field(default_factory=list)
+    ingredients: list[IngredientUsage] = field(default_factory=list)
     cookware: list[Cookware] = field(default_factory=list)
     # Spans into `text` from a `$!` to the end of its line; not to be rendered.
-    hidden: list[tuple[int, int]] = field(default_factory=list)
+    hidden: list[Span] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class StepUsage:
+    # Index into `Recipe.steps`.
+    step: int
+    usage: IngredientUsage
+
+
+@dataclass
+class Ingredient:
+    # As written at the declaration.
+    name: str
+    # In source order.
+    usages: list[StepUsage]
+
+    @property
+    def declared_at(self) -> StepUsage:
+        """The first usage is the declaration."""
+        return self.usages[0]
 
 
 @dataclass
 class Recipe:
     metadata: dict[str, Any]
     steps: list[Step]
+    # Keyed by `ingredient_key(name)`, in order of declaration.
+    ingredients: dict[str, Ingredient] = field(default_factory=dict)
+
+
+def ingredient_key(name: str) -> str:
+    return " ".join(name.split()).casefold()
 
 
 _YAML_KINDS = {
@@ -217,10 +256,19 @@ def _extract_name(node: Node) -> str | None:
     return re.sub(r"\\([{}])", r"\1", name.strip())
 
 
+def _find(node: Node, expr_name: str) -> Node | None:
+    if node.expr_name == expr_name:
+        return node
+    for child in node.children:
+        if (found := _find(child, expr_name)) is not None:
+            return found
+    return None
+
+
 def _match_element(
     source: str, offset: int, text: str, match: re.Match[str], path: str | None
-) -> tuple[bool, str, tuple[int, int]]:
-    """Parse the element at the sigil `match`; returns (is_ingredient, name, used_at)."""
+) -> tuple[bool, str, Span, Amount | None]:
+    """Parse the element at the sigil `match`; returns (is_ingredient, name, used_at, amount)."""
     is_ingredient = text[match.start()] == "@"
     rule = _GRAMMAR["ingredient" if is_ingredient else "cookware"]
     try:
@@ -249,7 +297,23 @@ def _match_element(
             path=path,
             help="write `\\}` for a literal `}`",
         )
-    return is_ingredient, name, used_at
+    amount = None
+    if (operator := _find(node, "operator")) is not None:
+        amount_node = _find(node, "amount")
+        assert amount_node is not None
+        is_part = operator.text == "=-"
+        amount_text = amount_node.text.strip()
+        if not amount_text and not is_part:
+            raise KaboaSyntaxError(
+                "missing amount",
+                source,
+                (offset + operator.start, offset + operator.end),
+                "expected an amount after `=`",
+                path=path,
+                help="remove the `=` if the ingredient has no amount",
+            )
+        amount = Amount(amount_text, is_part)
+    return is_ingredient, name, used_at, amount
 
 
 def _check_declaration(
@@ -274,7 +338,7 @@ def _check_declaration(
             )
         if match is None:
             return
-        _, _, used_at = _match_element(source, offset, line, match, path)
+        _, _, used_at, _ = _match_element(source, offset, line, match, path)
         pos = used_at[1]
 
 
@@ -298,11 +362,12 @@ def _parse_step(source: str, start: int, end: int, path: str | None) -> Step:
                 help="write `\\$!` for a literal `$!`",
             )
     pos = 0
-    # Amounts are matched by the grammar but not stored yet.
     while (match := _START.search(text, pos)) is not None:
-        is_ingredient, name, used_at = _match_element(source, start, text, match, path)
+        is_ingredient, name, used_at, amount = _match_element(
+            source, start, text, match, path
+        )
         if is_ingredient:
-            step.ingredients.append(Ingredient(name, used_at))
+            step.ingredients.append(IngredientUsage(name, used_at, amount))
         else:
             step.cookware.append(Cookware(name, used_at))
         pos = used_at[1]
@@ -316,4 +381,11 @@ def parse(source: str, path: str | None = None) -> Recipe:
         _parse_step(source, start, end, path)
         for start, end in _split_steps(source, body_start)
     ]
-    return Recipe(metadata, steps)
+    ingredients: dict[str, Ingredient] = {}
+    for index, step in enumerate(steps):
+        for usage in step.ingredients:
+            ingredient = ingredients.setdefault(
+                ingredient_key(usage.name), Ingredient(usage.name, [])
+            )
+            ingredient.usages.append(StepUsage(index, usage))
+    return Recipe(metadata, steps, ingredients)
