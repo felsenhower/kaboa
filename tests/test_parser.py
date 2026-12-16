@@ -1,5 +1,6 @@
 import pytest
 
+from kaboa.errors import KaboaSyntaxError
 from kaboa.parser import parse
 
 INSTANT_COFFEE = """\
@@ -86,9 +87,54 @@ def test_simple_ingredient_stops_at_punctuation():
     assert names(step.ingredients) == ["salt", "pepper"]
 
 
-@pytest.mark.parametrize("source", ["@{unclosed", "@{}", "@{ = 2}", "#{pot = 2}"])
-def test_malformed_is_ignored(source):
-    step = parse(f"Add {source}").steps[0]
+@pytest.mark.parametrize(
+    ("source", "message", "highlighted"),
+    [
+        ("@{unclosed", "unclosed brace", "{"),
+        ("@{a {b} c", "unclosed brace", "{"),
+        ("@{a \\}", "unclosed brace", "{"),
+        ("#{pot", "unclosed brace", "{"),
+        ("@{}", "missing name", "@{}"),
+        ("@{  }", "missing name", "@{  }"),
+        ("@{{}}", "missing name", "@{{}}"),
+        ("@{ = 2}", "missing name", "="),
+        ("#{pot = 2}", "cookware cannot have an amount", "= 2"),
+        ("#{pot = {2 {x}} }", "cookware cannot have an amount", "= {2 {x}}"),
+    ],
+)
+def test_malformed_raises(source, message, highlighted):
+    with pytest.raises(KaboaSyntaxError) as info:
+        parse(f"Add {source}")
+    error = info.value
+    assert error.message == message
+    assert error.source[slice(*error.span)] == highlighted
+
+
+def test_error_location_accounts_for_frontmatter_and_steps():
+    source = "---\ntitle: x\n---\n\nFine @salt.\n\nBad #{pot = 2}\n"
+    with pytest.raises(KaboaSyntaxError) as info:
+        parse(source, "pot.kaboa")
+    assert info.value.render() == (
+        "error: cookware cannot have an amount\n"
+        " --> pot.kaboa:7:11\n"
+        "  |\n"
+        "7 | Bad #{pot = 2}\n"
+        "  |           ^^^ remove this amount\n"
+        "  |\n"
+        "  = help: only ingredients can have amounts"
+    )
+
+
+def test_error_render_color():
+    with pytest.raises(KaboaSyntaxError) as info:
+        parse("Add @{oops")
+    rendered = info.value.render(color=True)
+    assert "\x1b[1;31merror\x1b[0m" in rendered
+    assert "\x1b[1;31m^ this brace is never closed\x1b[0m" in rendered
+
+
+def test_escaped_sigil_is_not_an_element():
+    step = parse("A literal \\@{ and \\#pot.").steps[0]
     assert step.ingredients == []
     assert step.cookware == []
 
