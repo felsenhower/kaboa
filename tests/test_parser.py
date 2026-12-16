@@ -1,7 +1,13 @@
+from decimal import Decimal
+from fractions import Fraction
+
 import pytest
 
+from kaboa.amounts import Amount, Quantity, Range, Text
 from kaboa.errors import KaboaSyntaxError
-from kaboa.parser import Amount, parse
+from kaboa.parser import parse
+
+D = Decimal
 
 INSTANT_COFFEE = """\
 ---
@@ -68,7 +74,8 @@ def test_spans():
         ("@{**freshly** roasted coffee}", "**freshly** roasted coffee"),
         ("@{a \\{ b \\}}", "a { b }"),
         ("@{{a {b {c}}}}", "a {b {c}}"),
-        ("@{x = {a {b {c}}}:{d {e}}}", "x"),
+        ("@{x = {a {b {c}}}}", "x"),
+        ("@{x = 1:{d {e}}}", "x"),
     ],
 )
 def test_braced_ingredients(source, name):
@@ -211,17 +218,78 @@ def test_empty_declaration():
     [
         ("@salt", None),
         ("@{salt}", None),
-        ("@{flour = 500:g}", Amount("500:g", False)),
-        ("@{{strawberry puree} = 500:g}", Amount("500:g", False)),
-        ("@{salt = 1:{heaped tbsp}}", Amount("1:{heaped tbsp}", False)),
-        ("@{sugar = ~1-2:tbsp}", Amount("~1-2:tbsp", False)),
-        ("@{cheese =- 50:g}", Amount("50:g", True)),
-        ("@{cheese =-}", Amount("", True)),
+        ("@{flour = 500:g}", Amount(Quantity(D("500"), "g"), False)),
+        ("@{eggs = 2}", Amount(Quantity(D("2")), False)),
+        ("@{x = 5.5}", Amount(Quantity(D("5.5")), False)),
+        ("@{x = .5}", Amount(Quantity(D("0.5")), False)),
+        ("@{x = 0.10}", Amount(Quantity(D("0.10")), False)),
+        ("@{x = 1/2}", Amount(Quantity(Fraction(1, 2)), False)),
+        ("@{x = 1/2:cup}", Amount(Quantity(Fraction(1, 2), "cup"), False)),
+        ("@{x = 3/2}", Amount(Quantity(Fraction(3, 2)), False)),
+        ("@{x = 1/4-1/2:cup}", Amount(Quantity(Range(Fraction(1, 4), Fraction(1, 2)), "cup"), False)),
+        ("@{x = 1/2-1}", Amount(Quantity(Range(Fraction(1, 2), D("1"))), False)),
+        ("@{x = ~1/2}", Amount(Quantity(Fraction(1, 2)), False, True)),
+        ("@{{strawberry puree} = 500:g}", Amount(Quantity(D("500"), "g"), False)),
+        ("@{salt = 1:{heaped tbsp}}", Amount(Quantity(D("1"), "heaped tbsp"), False)),
+        ("@{sugar = 1-2:tbsp}", Amount(Quantity(Range(D("1"), D("2")), "tbsp"), False)),
+        ("@{x = 1.5-2.5:{big spoons}}", Amount(Quantity(Range(D("1.5"), D("2.5")), "big spoons"), False)),
+        ("@{x = 2-2}", Amount(Quantity(Range(D("2"), D("2"))), False)),
+        ("@{water = ~1:cup}", Amount(Quantity(D("1"), "cup"), False, True)),
+        ("@{x = ~ 1-2}", Amount(Quantity(Range(D("1"), D("2"))), False, True)),
+        ("@{salt = {to taste}}", Amount(Text("to taste"), False)),
+        ("@{salt = ~{a pinch}}", Amount(Text("a pinch"), False, True)),
+        ("@{salt = {a \\{ b}}", Amount(Text("a { b"), False)),
+        ("@{cheese =- 50:g}", Amount(Quantity(D("50"), "g"), True)),
+        ("@{cheese =- {a bit}}", Amount(Text("a bit"), True)),
+        ("@{cheese =-}", Amount(None, True)),
     ],
 )
 def test_amounts(source, amount):
     (usage,) = parse(f"Add {source}.").steps[0].ingredients
     assert usage.amount == amount
+
+
+@pytest.mark.parametrize(
+    ("source", "message", "highlighted"),
+    [
+        ("@{x = a pinch}", "invalid amount", "a"),
+        ("@{x = 500g}", "invalid amount", "g"),
+        ("@{x = 5.}", "invalid amount", "."),
+        ("@{x = 1-}", "invalid amount", "-"),
+        ("@{x = 1/}", "invalid amount", "/"),
+        ("@{x = 1/2.5}", "invalid amount", "."),
+        ("@{x = 1/0}", "division by zero", "1/0"),
+        ("@{x = 1/2-1/4}", "invalid range", "1/2-1/4"),
+        ("@{x = 1:}", "invalid amount", ":"),
+        ("@{x = 1e5}", "invalid amount", "e"),
+        ("@{x = 1 -2}", "invalid amount", " "),
+        ("@{x = ~}", "invalid amount", "~"),
+        ("@{x =- ~}", "invalid amount", "~"),
+        ("@{x = 3-1:g}", "invalid range", "3-1"),
+        ("@{x = {}}", "empty amount text", "{}"),
+        ("@{x = 1:{}}", "empty unit", "{}"),
+    ],
+)
+def test_invalid_amounts_raise(source, message, highlighted):
+    with pytest.raises(KaboaSyntaxError) as info:
+        parse(f"Add {source}.")
+    error = info.value
+    assert error.message == message
+    assert error.source[slice(*error.span)] == highlighted
+
+
+def test_invalid_amount_render():
+    with pytest.raises(KaboaSyntaxError) as info:
+        parse("Fine.\n\nAdd @{flour = 500g}.", "r.kaboa")
+    assert info.value.render() == (
+        "error: invalid amount\n"
+        " --> r.kaboa:3:18\n"
+        "  |\n"
+        "3 | Add @{flour = 500g}.\n"
+        "  |                  ^ unexpected `g`\n"
+        "  |\n"
+        "  = help: separate the unit from the number with `:`, as in `500:g`"
+    )
 
 
 @pytest.mark.parametrize("source", ["@{flour =}", "@{flour = }"])
@@ -248,8 +316,8 @@ def test_first_usage_is_the_declaration_even_when_hidden():
     cheese = recipe.ingredients["cheese"]
     assert cheese.declared_at.step == 0
     assert [u.usage.amount for u in cheese.usages] == [
-        Amount("150:g", False),
-        Amount("50:g", True),
+        Amount(Quantity(D("150"), "g"), False),
+        Amount(Quantity(D("50"), "g"), True),
         None,
     ]
 

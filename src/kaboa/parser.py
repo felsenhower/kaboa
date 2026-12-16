@@ -8,6 +8,7 @@ from parsimonious.exceptions import ParseError
 from parsimonious.grammar import Grammar
 from parsimonious.nodes import Node
 
+from kaboa.amounts import Amount, AmountError, find_node, parse_amount
 from kaboa.errors import KaboaSyntaxError
 
 _FRONTMATTER_CLOSE = re.compile(r"^---[ \t]*\r?$", re.MULTILINE)
@@ -38,14 +39,6 @@ _GRAMMAR = Grammar(
 
 
 Span = tuple[int, int]
-
-
-@dataclass(frozen=True)
-class Amount:
-    # Raw text after the operator, not parsed yet; empty means "the rest".
-    text: str
-    # `=-` takes a part of the total; `=` adds to it.
-    is_part: bool
 
 
 @dataclass(frozen=True)
@@ -256,15 +249,6 @@ def _extract_name(node: Node) -> str | None:
     return re.sub(r"\\([{}])", r"\1", name.strip())
 
 
-def _find(node: Node, expr_name: str) -> Node | None:
-    if node.expr_name == expr_name:
-        return node
-    for child in node.children:
-        if (found := _find(child, expr_name)) is not None:
-            return found
-    return None
-
-
 def _match_element(
     source: str, offset: int, text: str, match: re.Match[str], path: str | None
 ) -> tuple[bool, str, Span, Amount | None]:
@@ -298,12 +282,11 @@ def _match_element(
             help="write `\\}` for a literal `}`",
         )
     amount = None
-    if (operator := _find(node, "operator")) is not None:
-        amount_node = _find(node, "amount")
+    if (operator := find_node(node, "operator")) is not None:
+        amount_node = find_node(node, "amount")
         assert amount_node is not None
         is_part = operator.text == "=-"
-        amount_text = amount_node.text.strip()
-        if not amount_text and not is_part:
+        if not amount_node.text.strip() and not is_part:
             raise KaboaSyntaxError(
                 "missing amount",
                 source,
@@ -312,7 +295,18 @@ def _match_element(
                 path=path,
                 help="remove the `=` if the ingredient has no amount",
             )
-        amount = Amount(amount_text, is_part)
+        try:
+            amount = parse_amount(amount_node.text, is_part=is_part)
+        except AmountError as error:
+            base = offset + amount_node.start
+            raise KaboaSyntaxError(
+                error.message,
+                source,
+                (base + error.span[0], base + error.span[1]),
+                error.label,
+                path=path,
+                help=error.help,
+            ) from None
     return is_ingredient, name, used_at, amount
 
 
