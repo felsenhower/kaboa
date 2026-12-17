@@ -238,7 +238,7 @@ def test_html_page_structure():
     html = render_html(parse(SAMPLE))
     assert html.startswith("<!doctype html>\n<html>")
     assert "<title>Hot Chocolate</title>" in html
-    for name in ["header", "metadata", "ingredients", "cookware", "steps"]:
+    for name in ["header", "metadata", "ingredients-list", "cookware-list", "steps"]:
         assert f'<section class="kaboa-{name}">' in html
     assert html.count("<section") == html.count("</section>") == 5
     assert "<table>" in html and "<ol" in html
@@ -281,7 +281,7 @@ def test_html_language_and_title_escaping():
 def test_html_has_no_empty_sections():
     html = render_html(parse("Stir."))
     assert 'class="kaboa-steps"' in html
-    assert "kaboa-ingredients" not in html.split("</style>")[1]
+    assert "kaboa-ingredients-list" not in html.split("</style>")[1]
 
 
 @pytest.mark.parametrize(

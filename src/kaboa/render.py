@@ -195,7 +195,7 @@ def _sections(recipe: Recipe, style: Style, labels: Labels) -> list[Section]:
                 ]
             )
         table = _table([labels.ingredient, labels.amount, labels.used_in], rows)
-        sections.append(Section("ingredients", f"## {labels.ingredients}\n\n{table}"))
+        sections.append(Section("ingredients-list", f"## {labels.ingredients}\n\n{table}"))
 
     if recipe.cookware:
         cookware_rows = [
@@ -206,7 +206,7 @@ def _sections(recipe: Recipe, style: Style, labels: Labels) -> list[Section]:
             for key, item in recipe.cookware.items()
         ]
         table = _table([labels.cookware, labels.used_in], cookware_rows)
-        sections.append(Section("cookware", f"## {labels.cookware}\n\n{table}"))
+        sections.append(Section("cookware-list", f"## {labels.cookware}\n\n{table}"))
 
     title_block = next(
         (i for i, s in enumerate(recipe.steps) if s.heading and s.heading.level == 1), None
