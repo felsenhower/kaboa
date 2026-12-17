@@ -1,0 +1,86 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Kaboa",
+  "scopeName": "text.html.markdown.kaboa",
+  "patterns": [{ "include": "text.html.markdown" }],
+  "injections": {
+    "L:text.html.markdown.kaboa -markup.fenced_code -markup.inline.raw -meta.embedded -comment": {
+      "patterns": [
+        { "include": "#declaration" },
+        { "include": "#ingredient" },
+        { "include": "#cookware" }
+      ]
+    }
+  },
+  "repository": {
+    "escape": {
+      "match": "\\\\.",
+      "name": "constant.character.escape.kaboa"
+    },
+    "group": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [{ "include": "#escape" }, { "include": "#group" }]
+    },
+    "declaration": {
+      "begin": "^\\s*(\\$!)",
+      "beginCaptures": { "1": { "name": "keyword.control.declaration.kaboa" } },
+      "end": "$",
+      "name": "meta.declaration.kaboa",
+      "patterns": [{ "include": "#ingredient" }, { "include": "#cookware" }]
+    },
+    "ingredient": {
+      "patterns": [
+        {
+          "match": "(?<![\\w&\\\\])@[^\\W\\d]\\w*",
+          "name": "variable.other.ingredient.kaboa"
+        },
+        {
+          "begin": "(?<![\\w&\\\\])@\\{",
+          "end": "\\}",
+          "name": "meta.ingredient.kaboa variable.other.ingredient.kaboa",
+          "patterns": [
+            { "include": "#amount" },
+            { "include": "#escape" },
+            { "include": "#group" }
+          ]
+        }
+      ]
+    },
+    "cookware": {
+      "patterns": [
+        {
+          "match": "(?<![\\w&\\\\])#[^\\W\\d]\\w*",
+          "name": "entity.name.type.cookware.kaboa"
+        },
+        {
+          "begin": "(?<![\\w&\\\\])#\\{",
+          "end": "\\}",
+          "name": "meta.cookware.kaboa entity.name.type.cookware.kaboa",
+          "patterns": [{ "include": "#escape" }, { "include": "#group" }]
+        }
+      ]
+    },
+    "amount": {
+      "begin": "=-?",
+      "beginCaptures": { "0": { "name": "keyword.operator.assignment.kaboa" } },
+      "end": "(?=\\})",
+      "name": "meta.amount.kaboa",
+      "patterns": [
+        { "match": "~", "name": "keyword.operator.approximate.kaboa" },
+        {
+          "match": "\\d+/\\d+|\\d+\\.\\d+|\\.\\d+|\\d+",
+          "name": "constant.numeric.kaboa"
+        },
+        { "match": ":", "name": "punctuation.separator.unit.kaboa" },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "name": "string.unquoted.kaboa",
+          "patterns": [{ "include": "#escape" }, { "include": "#group" }]
+        },
+        { "include": "#escape" }
+      ]
+    }
+  }
+}

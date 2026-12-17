@@ -1,0 +1,20 @@
+---
+title: Hot Chocolate
+servings: 2
+---
+
+$! @{milk = 500:ml}
+$! @{dark chocolate = 200:g}
+$! #{small pot}
+
+Pour the @milk into a #{small pot} and warm it up.
+
+Break @{dark chocolate =- 100:g} into pieces and stir until melted.
+
+Add @{cocoa powder = 1-2:{heaped tbsp}} and a pinch of @{salt = {to taste}}.
+
+Serve in two #cups, topped with the @{dark chocolate =-} and @{cinnamon = ~1/2:tsp}.
+
+## Notes
+
+Braces can be escaped like \{this\}.

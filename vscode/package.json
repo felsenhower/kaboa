@@ -1,0 +1,61 @@
+{
+  "name": "kaboa",
+  "displayName": "Kaboa",
+  "description": "Language support for Kaboa recipe files",
+  "version": "0.1.0",
+  "publisher": "kaboa",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": ["Programming Languages"],
+  "activationEvents": ["onLanguage:kaboa"],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "kaboa",
+        "aliases": ["Kaboa"],
+        "extensions": [".kaboa"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "kaboa",
+        "scopeName": "text.html.markdown.kaboa",
+        "path": "./syntaxes/kaboa.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.frontmatter": "yaml",
+          "meta.embedded.block.html": "html",
+          "meta.embedded.block.css": "css",
+          "meta.embedded.block.javascript": "javascript",
+          "meta.embedded.block.json": "json",
+          "meta.embedded.block.python": "python",
+          "meta.embedded.block.shellscript": "shellscript",
+          "meta.embedded.block.yaml": "yaml"
+        }
+      }
+    ],
+    "configuration": {
+      "title": "Kaboa",
+      "properties": {
+        "kaboa.server.command": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["kaboa", "lsp"],
+          "markdownDescription": "Command that starts the Kaboa language server: the executable followed by its arguments. Reload the window after changing it."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[kaboa]": {
+        "editor.semanticHighlighting.enabled": true,
+        "editor.wordWrap": "on"
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}
