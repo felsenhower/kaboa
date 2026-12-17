@@ -33,19 +33,36 @@
       "patterns": [
         {
           "match": "(?<![\\w&\\\\])@[^\\W\\d]\\w*",
-          "name": "variable.other.ingredient.kaboa"
+          "name": "entity.name.function.ingredient.kaboa"
         },
         {
-          "begin": "(?<![\\w&\\\\])@\\{",
+          "begin": "(?<![\\w&\\\\])(@)(\\{)",
+          "beginCaptures": {
+            "1": { "name": "entity.name.function.ingredient.kaboa" },
+            "2": { "name": "punctuation.section.braces.begin.kaboa" }
+          },
           "end": "\\}",
-          "name": "meta.ingredient.kaboa variable.other.ingredient.kaboa",
+          "endCaptures": {
+            "0": { "name": "punctuation.section.braces.end.kaboa" }
+          },
+          "name": "meta.ingredient.kaboa",
           "patterns": [
             { "include": "#amount" },
             { "include": "#escape" },
-            { "include": "#group" }
+            { "include": "#ingredient-group" },
+            {
+              "match": "[^{}\\\\=]+",
+              "name": "entity.name.function.ingredient.kaboa"
+            }
           ]
         }
       ]
+    },
+    "ingredient-group": {
+      "begin": "\\{",
+      "end": "\\}",
+      "name": "entity.name.function.ingredient.kaboa",
+      "patterns": [{ "include": "#escape" }, { "include": "#ingredient-group" }]
     },
     "cookware": {
       "patterns": [
@@ -54,29 +71,57 @@
           "name": "entity.name.type.cookware.kaboa"
         },
         {
-          "begin": "(?<![\\w&\\\\])#\\{",
+          "begin": "(?<![\\w&\\\\])(#)(\\{)",
+          "beginCaptures": {
+            "1": { "name": "entity.name.type.cookware.kaboa" },
+            "2": { "name": "punctuation.section.braces.begin.kaboa" }
+          },
           "end": "\\}",
-          "name": "meta.cookware.kaboa entity.name.type.cookware.kaboa",
-          "patterns": [{ "include": "#escape" }, { "include": "#group" }]
+          "endCaptures": {
+            "0": { "name": "punctuation.section.braces.end.kaboa" }
+          },
+          "name": "meta.cookware.kaboa",
+          "patterns": [
+            { "include": "#escape" },
+            { "include": "#cookware-group" },
+            {
+              "match": "[^{}\\\\]+",
+              "name": "entity.name.type.cookware.kaboa"
+            }
+          ]
         }
       ]
     },
+    "cookware-group": {
+      "begin": "\\{",
+      "end": "\\}",
+      "name": "entity.name.type.cookware.kaboa",
+      "patterns": [{ "include": "#escape" }, { "include": "#cookware-group" }]
+    },
     "amount": {
       "begin": "=-?",
-      "beginCaptures": { "0": { "name": "keyword.operator.assignment.kaboa" } },
+      "beginCaptures": { "0": { "name": "keyword.control.amount.kaboa" } },
       "end": "(?=\\})",
       "name": "meta.amount.kaboa",
       "patterns": [
-        { "match": "~", "name": "keyword.operator.approximate.kaboa" },
+        { "match": "~", "name": "keyword.control.approximate.kaboa" },
         {
           "match": "\\d+/\\d+|\\d+\\.\\d+|\\.\\d+|\\d+",
           "name": "constant.numeric.kaboa"
         },
-        { "match": ":", "name": "punctuation.separator.unit.kaboa" },
+        {
+          "match": "(?<=[\\d])-(?=[\\d.])",
+          "name": "constant.numeric.range.kaboa"
+        },
+        { "match": ":", "name": "keyword.control.unit.kaboa" },
+        {
+          "match": "(?<=:)[^\\s{}\\\\:]+",
+          "name": "string.unquoted.unit.kaboa"
+        },
         {
           "begin": "\\{",
           "end": "\\}",
-          "name": "string.unquoted.kaboa",
+          "name": "string.unquoted.unit.kaboa",
           "patterns": [{ "include": "#escape" }, { "include": "#group" }]
         },
         { "include": "#escape" }
