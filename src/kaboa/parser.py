@@ -58,6 +58,8 @@ class Cookware:
 @dataclass
 class Step:
     text: str
+    # Offset of `text` in the source.
+    start: int
     ingredients: list[IngredientUsage] = field(default_factory=list)
     cookware: list[Cookware] = field(default_factory=list)
     # Spans into `text` from a `$!` to the end of its line; not to be rendered.
@@ -338,7 +340,7 @@ def _check_declaration(
 
 def _parse_step(source: str, start: int, end: int, path: str | None) -> Step:
     text = source[start:end]
-    step = Step(text)
+    step = Step(text, start)
     for hidden in _HIDDEN.finditer(text):
         line_end = text.find("\n", hidden.end())
         line_end = len(text) if line_end == -1 else line_end

@@ -33,5 +33,10 @@ def main() -> None:
     match args.operation:
         case "show":
             _show(args.file)
+        case "lsp":
+            # Imported here so the other operations don't pay for pygls.
+            from kaboa.lsp import start
+
+            start()
         case _:
             sys.exit(f"kaboa: `{args.operation}` is not implemented yet")
