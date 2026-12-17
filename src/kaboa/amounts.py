@@ -1,5 +1,5 @@
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from fractions import Fraction
 
@@ -45,6 +45,8 @@ class Quantity:
 
     value: Number | Range
     unit: str | None = None
+    # Offsets into `Step.text`, braces included.
+    unit_at: tuple[int, int] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -113,8 +115,11 @@ def _invalid(text: str, pos: int, lead: int) -> AmountError:
     )
 
 
-def parse_amount(text: str, *, is_part: bool) -> Amount:
-    """Parse the text after `=` or `=-`; raises `AmountError` if it is malformed."""
+def parse_amount(text: str, *, is_part: bool, offset: int = 0) -> Amount:
+    """Parse the text after `=` or `=-`; raises `AmountError` if it is malformed.
+
+    `offset` is where `text` starts in `Step.text`; it only shifts `Quantity.unit_at`.
+    """
     stripped = text.strip()
     lead = len(text) - len(text.lstrip())
     if not stripped:
@@ -151,6 +156,7 @@ def parse_amount(text: str, *, is_part: bool) -> Amount:
             )
         value = Range(low_value, high_value)
     unit = None
+    unit_at = None
     if unit_node is not None:
         unit = _unwrap(unit_node.text) if unit_node.text.startswith("{") else unit_node.text
         if not unit:
@@ -159,4 +165,5 @@ def parse_amount(text: str, *, is_part: bool) -> Amount:
                 (lead + unit_node.start, lead + unit_node.end),
                 "expected a unit between the braces",
             )
-    return Amount(Quantity(value, unit), is_part, approximate)
+        unit_at = (offset + lead + unit_node.start, offset + lead + unit_node.end)
+    return Amount(Quantity(value, unit, unit_at), is_part, approximate)

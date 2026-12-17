@@ -1,4 +1,6 @@
 import re
+import unicodedata
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -8,7 +10,7 @@ from parsimonious.exceptions import ParseError
 from parsimonious.grammar import Grammar
 from parsimonious.nodes import Node
 
-from kaboa.amounts import Amount, AmountError, find_node, parse_amount
+from kaboa.amounts import Amount, AmountError, Quantity, find_node, parse_amount
 from kaboa.errors import KaboaSyntaxError, KaboaWarning
 
 _FRONTMATTER_CLOSE = re.compile(r"^---[ \t]*\r?$", re.MULTILINE)
@@ -299,7 +301,9 @@ def _match_element(
                 help="remove the `=` if the ingredient has no amount",
             )
         try:
-            amount = parse_amount(amount_node.text, is_part=is_part)
+            amount = parse_amount(
+                amount_node.text, is_part=is_part, offset=amount_node.start
+            )
         except AmountError as error:
             base = offset + amount_node.start
             raise KaboaSyntaxError(
@@ -406,7 +410,52 @@ def _unused_declarations(
             index, declared = usages[0]
             warnings.append(warn("cookware", declared.name, index, declared.used_at))
 
-    return sorted(warnings, key=lambda warning: warning.span)
+    return warnings
+
+
+def _unit_key(unit: str) -> str:
+    return "".join(
+        char
+        for char in unit
+        if not char.isspace() and not unicodedata.category(char).startswith("P")
+    )
+
+
+def _similar_units(
+    source: str, path: str | None, steps: list[Step]
+) -> list[KaboaWarning]:
+    """Warn about spellings of a unit that differ only in whitespace or punctuation."""
+    spellings: dict[str, list[tuple[str, Span]]] = {}
+    for step in steps:
+        for usage in step.ingredients:
+            quantity = usage.amount.value if usage.amount else None
+            if not isinstance(quantity, Quantity) or quantity.unit is None:
+                continue
+            assert quantity.unit_at is not None
+            # Units made only of punctuation, like `%`, have nothing left to compare.
+            if key := _unit_key(quantity.unit):
+                span = (step.start + quantity.unit_at[0], step.start + quantity.unit_at[1])
+                spellings.setdefault(key, []).append((quantity.unit, span))
+
+    warnings = []
+    for uses in spellings.values():
+        counts = Counter(unit for unit, _ in uses)
+        # Ties go to the spelling used first, since `max` returns the first maximum.
+        usual, usual_span = max(uses, key=lambda use: counts[use[0]])
+        line = source.count("\n", 0, usual_span[0]) + 1
+        for unit, span in uses:
+            if unit != usual:
+                warnings.append(
+                    KaboaWarning(
+                        f"unit `{unit}` is very similar to `{usual}`",
+                        source,
+                        span,
+                        "possibly a typo",
+                        path=path,
+                        help=f"`{usual}` is written at line {line}; use one spelling",
+                    )
+                )
+    return warnings
 
 
 def parse(source: str, path: str | None = None) -> Recipe:
@@ -423,6 +472,9 @@ def parse(source: str, path: str | None = None) -> Recipe:
                 ingredient_key(usage.name), Ingredient(usage.name, [])
             )
             ingredient.usages.append(StepUsage(index, usage))
+    warnings = _unused_declarations(source, path, steps, ingredients) + _similar_units(
+        source, path, steps
+    )
     return Recipe(
-        metadata, steps, ingredients, _unused_declarations(source, path, steps, ingredients)
+        metadata, steps, ingredients, sorted(warnings, key=lambda warning: warning.span)
     )

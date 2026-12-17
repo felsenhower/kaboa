@@ -486,3 +486,76 @@ def test_cli_prints_warnings_to_stderr_but_not_into_the_json(tmp_path, monkeypat
     captured = capsys.readouterr()
     assert "warning: ingredient `cheese` is declared in a hidden block" in captured.err
     assert "warnings" not in json.loads(captured.out)
+
+
+def unit_warnings(source):
+    return [(w.message, highlighted(w)) for w in parse(source).warnings]
+
+
+def test_warning_for_unit_differing_in_punctuation():
+    assert unit_warnings("Add @{a = 1:tbsp} and @{b = 2:tbsp.}.") == [
+        ("unit `tbsp.` is very similar to `tbsp`", "tbsp.")
+    ]
+
+
+def test_warning_for_unit_differing_in_whitespace_highlights_the_braces():
+    assert unit_warnings("Add @{a = 1:{heaped tbsp}} and @{b = 2:{heapedtbsp}}.") == [
+        ("unit `heapedtbsp` is very similar to `heaped tbsp`", "{heapedtbsp}")
+    ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "Add @{a = 1:tbsp} and @{b = 1:tsp}.",
+        "Add @{a = 1:g} and @{b = 1:mg}.",
+        "Add @{a = 1:g} and @{b = 2:g}.",
+        "Add @{a = 1:T} and @{b = 1:t}.",
+        "Add @{a = 1:%} and @{b = 1:\N{PER MILLE SIGN}}.",
+        "Add @{a = 1:tbsp} and @{b = {to taste}} and @{c = 3} and @salt.",
+    ],
+)
+def test_no_unit_warning_for_different_units(source):
+    assert parse(source).warnings == []
+
+
+def test_unit_warning_targets_the_less_common_spelling():
+    source = "Add @{a = 1:tbsp.}, @{b = 1:tbsp}, @{c = 1:tbsp}, @{d = 1:tbsp.}, @{e = 1:tbsp}."
+    assert unit_warnings(source) == [
+        ("unit `tbsp.` is very similar to `tbsp`", "tbsp."),
+        ("unit `tbsp.` is very similar to `tbsp`", "tbsp."),
+    ]
+
+
+def test_unit_warning_prefers_the_first_spelling_on_a_tie():
+    assert unit_warnings("Add @{a = 1:tbsp.} and @{b = 1:tbsp}.") == [
+        ("unit `tbsp` is very similar to `tbsp.`", "tbsp")
+    ]
+
+
+def test_unit_warning_spans_steps_and_hidden_blocks():
+    warnings = parse("$! @{a = 1:g.}\n\nAdd @{b = 2:g} and @{c = 1-2:g}.\n\nAdd @a.").warnings
+    (warning,) = warnings
+    assert warning.message == "unit `g.` is very similar to `g`"
+    assert warning.source[slice(*warning.span)] == "g."
+
+
+def test_unit_warning_render():
+    (warning,) = parse("Add @{a = 1:tbsp}.\n\nAdd @{b = 2:tbsp.}.", "r.kaboa").warnings
+    assert warning.render() == (
+        "warning: unit `tbsp.` is very similar to `tbsp`\n"
+        " --> r.kaboa:3:13\n"
+        "  |\n"
+        "3 | Add @{b = 2:tbsp.}.\n"
+        "  |             ^^^^^ possibly a typo\n"
+        "  |\n"
+        "  = help: `tbsp` is written at line 1; use one spelling"
+    )
+
+
+def test_warnings_are_sorted_by_position():
+    recipe = parse("$! @cheese\n\nAdd @{a = 1:g} and @{b = 1:g.}.")
+    assert [w.message for w in recipe.warnings] == [
+        "ingredient `cheese` is declared in a hidden block but never used outside of it",
+        "unit `g.` is very similar to `g`",
+    ]

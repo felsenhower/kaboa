@@ -34,5 +34,3 @@ TODO:
 
 - Add warnings:
     - Multiple h1 headings detected
-    - Ingredient that was declared in an invisible block was not used outside of it.
-    - Units that are very similar (e.g. "tbsp" vs. "tbsp.", but not "g" vs. "mg")
