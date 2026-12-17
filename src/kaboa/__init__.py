@@ -17,6 +17,19 @@ def _show(path: Path) -> None:
     print(json.dumps(asdict(recipe), indent=2, ensure_ascii=False, default=str))
 
 
+def _check(path: Path) -> None:
+    try:
+        _ = parse(path.read_text(encoding="utf-8"), str(path))
+    except KaboaSyntaxError as error:
+        print(error.render(color=use_color(sys.stderr)), file=sys.stderr)
+        sys.exit(1)
+
+
+def _lsp() -> None:
+    from kaboa.lsp import start
+    start()
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="kaboa")
     operations = parser.add_subparsers(dest="operation", required=True, metavar="operation")
@@ -24,6 +37,8 @@ def _build_parser() -> argparse.ArgumentParser:
     show.add_argument("file", type=Path)
     compile_ = operations.add_parser("compile", help="transpile a recipe to Markdown")
     compile_.add_argument("file", type=Path)
+    check = operations.add_parser("check", help="check the syntax of a recipe")
+    check.add_argument("file", type=Path)
     operations.add_parser("lsp", help="start the language server")
     return parser
 
@@ -33,10 +48,9 @@ def main() -> None:
     match args.operation:
         case "show":
             _show(args.file)
+        case "check":
+            _check(args.file)
         case "lsp":
-            # Imported here so the other operations don't pay for pygls.
-            from kaboa.lsp import start
-
-            start()
+            _lsp()
         case _:
             sys.exit(f"kaboa: `{args.operation}` is not implemented yet")
