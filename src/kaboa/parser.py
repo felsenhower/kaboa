@@ -9,7 +9,7 @@ from parsimonious.grammar import Grammar
 from parsimonious.nodes import Node
 
 from kaboa.amounts import Amount, AmountError, find_node, parse_amount
-from kaboa.errors import KaboaSyntaxError
+from kaboa.errors import KaboaSyntaxError, KaboaWarning
 
 _FRONTMATTER_CLOSE = re.compile(r"^---[ \t]*\r?$", re.MULTILINE)
 _STEP_SEPARATOR = re.compile(r"\n\s*\n")
@@ -92,6 +92,7 @@ class Recipe:
     steps: list[Step]
     # Keyed by `ingredient_key(name)`, in order of declaration.
     ingredients: dict[str, Ingredient] = field(default_factory=dict)
+    warnings: list[KaboaWarning] = field(default_factory=list)
 
 
 def ingredient_key(name: str) -> str:
@@ -370,6 +371,44 @@ def _parse_step(source: str, start: int, end: int, path: str | None) -> Step:
     return step
 
 
+def _is_hidden(step: Step, span: Span) -> bool:
+    return any(start <= span[0] and span[1] <= end for start, end in step.hidden)
+
+
+def _unused_declarations(
+    source: str, path: str | None, steps: list[Step], ingredients: dict[str, Ingredient]
+) -> list[KaboaWarning]:
+    def warn(kind: str, name: str, step: int, used_at: Span) -> KaboaWarning:
+        start = steps[step].start
+        return KaboaWarning(
+            f"{kind} `{name}` is declared in a hidden block but never used outside of it",
+            source,
+            (start + used_at[0], start + used_at[1]),
+            "only used in hidden declarations",
+            path=path,
+            help="use it in a visible step, or remove the declaration",
+        )
+
+    warnings = []
+    for ingredient in ingredients.values():
+        if all(_is_hidden(steps[u.step], u.usage.used_at) for u in ingredient.usages):
+            declared = ingredient.declared_at
+            warnings.append(
+                warn("ingredient", ingredient.name, declared.step, declared.usage.used_at)
+            )
+
+    cookware: dict[str, list[tuple[int, Cookware]]] = {}
+    for index, step in enumerate(steps):
+        for item in step.cookware:
+            cookware.setdefault(ingredient_key(item.name), []).append((index, item))
+    for usages in cookware.values():
+        if all(_is_hidden(steps[index], item.used_at) for index, item in usages):
+            index, declared = usages[0]
+            warnings.append(warn("cookware", declared.name, index, declared.used_at))
+
+    return sorted(warnings, key=lambda warning: warning.span)
+
+
 def parse(source: str, path: str | None = None) -> Recipe:
     """Parse a recipe; raises `KaboaSyntaxError` on malformed elements."""
     metadata, body_start = split_frontmatter(source, path)
@@ -384,4 +423,6 @@ def parse(source: str, path: str | None = None) -> Recipe:
                 ingredient_key(usage.name), Ingredient(usage.name, [])
             )
             ingredient.usages.append(StepUsage(index, usage))
-    return Recipe(metadata, steps, ingredients)
+    return Recipe(
+        metadata, steps, ingredients, _unused_declarations(source, path, steps, ingredients)
+    )

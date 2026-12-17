@@ -1,8 +1,11 @@
+import json
+import sys
 from decimal import Decimal
 from fractions import Fraction
 
 import pytest
 
+import kaboa
 from kaboa.amounts import Amount, Quantity, Range, Text
 from kaboa.errors import KaboaSyntaxError
 from kaboa.parser import parse
@@ -395,3 +398,91 @@ def test_ignores_email_and_entities():
     step = parse("Mail me@example.com &#39;quoted&#39; #1").steps[0]
     assert step.ingredients == []
     assert step.cookware == []
+
+
+def highlighted(warning):
+    return warning.source[slice(*warning.span)]
+
+
+def test_warning_for_ingredient_only_declared_in_hidden_block():
+    recipe = parse("$! @cheese\n\nAdd salt.")
+    (warning,) = recipe.warnings
+    assert warning.severity == "warning"
+    assert warning.message == (
+        "ingredient `cheese` is declared in a hidden block but never used outside of it"
+    )
+    assert highlighted(warning) == "@cheese"
+
+
+def test_warning_for_cookware_only_declared_in_hidden_block():
+    (warning,) = parse("$! #{small pot}\n\nAdd salt.").warnings
+    assert warning.severity == "warning"
+    assert warning.message == (
+        "cookware `small pot` is declared in a hidden block but never used outside of it"
+    )
+    assert highlighted(warning) == "#{small pot}"
+
+
+def test_warning_highlights_the_whole_declaration():
+    (warning,) = parse("$! @{cheese = 150:g}").warnings
+    assert highlighted(warning) == "@{cheese = 150:g}"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "$! @cheese\n\nMelt @cheese.",
+        "$! @cheese\nMelt @cheese.",
+        "Add @salt.",
+        "$! #pot\n\nUse the #pot.",
+        "$! #pot\nUse the #pot.",
+        "$! #{big pot}\n\nUse the #{Big Pot}.",
+        "$! @cheese\n\nMelt @{Cheese = 1}.",
+    ],
+)
+def test_no_warning_when_used_outside_hidden_block(source):
+    assert parse(source).warnings == []
+
+
+def test_one_warning_per_element_even_if_repeated_in_hidden_blocks():
+    recipe = parse("$! @a @a #b #b\n\n$! @a #b")
+    assert [w.message for w in recipe.warnings] == [
+        "ingredient `a` is declared in a hidden block but never used outside of it",
+        "cookware `b` is declared in a hidden block but never used outside of it",
+    ]
+
+
+def test_ingredients_and_cookware_share_names_independently():
+    recipe = parse("$! @pot #pot\n\nAdd @pot.")
+    assert [highlighted(w) for w in recipe.warnings] == ["#pot"]
+
+
+def test_all_warnings_are_collected_in_source_order():
+    recipe = parse("$! #z @b @a\n\n$! @c\n\nAdd @a.")
+    assert [highlighted(w) for w in recipe.warnings] == ["#z", "@b", "@c"]
+
+
+def test_warning_render():
+    (warning,) = parse("Fine.\n\n$! @{cheese = 150:g}", "r.kaboa").warnings
+    assert warning.render() == (
+        "warning: ingredient `cheese` is declared in a hidden block but never used outside of it\n"
+        " --> r.kaboa:3:4\n"
+        "  |\n"
+        "3 | $! @{cheese = 150:g}\n"
+        "  |    ^^^^^^^^^^^^^^^^^ only used in hidden declarations\n"
+        "  |\n"
+        "  = help: use it in a visible step, or remove the declaration"
+    )
+    rendered = warning.render(color=True)
+    assert "\x1b[33;1mwarning\x1b[0m" in rendered
+    assert "\x1b[33;1m^^^^^^^^^^^^^^^^^ only used in hidden declarations\x1b[0m" in rendered
+
+
+def test_cli_prints_warnings_to_stderr_but_not_into_the_json(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "r.kaboa"
+    path.write_text("$! @cheese\n\nAdd salt.")
+    monkeypatch.setattr(sys, "argv", ["kaboa", "show", str(path)])
+    kaboa.main()
+    captured = capsys.readouterr()
+    assert "warning: ingredient `cheese` is declared in a hidden block" in captured.err
+    assert "warnings" not in json.loads(captured.out)

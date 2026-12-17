@@ -8,8 +8,11 @@ def use_color(stream: TextIO) -> bool:
     return stream.isatty() and "NO_COLOR" not in os.environ
 
 
-class KaboaSyntaxError(Exception):
-    """A syntax error with a source span, rendered in the style of rustc."""
+class Diagnostic:
+    """A message about a source span, rendered in the style of rustc."""
+
+    severity = "error"
+    _color = "red"
 
     def __init__(
         self,
@@ -21,7 +24,6 @@ class KaboaSyntaxError(Exception):
         path: str | None = None,
         help: str | None = None,
     ) -> None:
-        super().__init__(message)
         self.message = message
         self.source = source
         # (start, end) offsets into `source`.
@@ -51,9 +53,11 @@ class KaboaSyntaxError(Exception):
 
         pad = " " * len(str(line_no))
         bar = paint("|", "blue")
-        underline = paint("^" * width + (f" {self.label}" if self.label else ""), "red")
+        underline = paint(
+            "^" * width + (f" {self.label}" if self.label else ""), self._color
+        )
         lines = [
-            f"{paint('error', 'red')}{paint(': ' + self.message)}",
+            f"{paint(self.severity, self._color)}{paint(': ' + self.message)}",
             f"{pad}{paint('-->', 'blue')} {self.path or '<input>'}:{line_no}:{column + 1}",
             f"{pad} {bar}",
             f"{paint(str(line_no), 'blue')} {bar} {line.expandtabs(4)}",
@@ -68,3 +72,18 @@ class KaboaSyntaxError(Exception):
 
     def __str__(self) -> str:
         return self.render()
+
+
+class KaboaSyntaxError(Diagnostic, Exception):
+    """An error; parsing stops at the first one."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        Diagnostic.__init__(self, *args, **kwargs)
+        Exception.__init__(self, self.message)
+
+
+class KaboaWarning(Diagnostic):
+    """A problem that doesn't stop parsing."""
+
+    severity = "warning"
+    _color = "yellow"

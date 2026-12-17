@@ -5,24 +5,30 @@ from dataclasses import asdict
 from pathlib import Path
 
 from kaboa.errors import KaboaSyntaxError, use_color
-from kaboa.parser import parse
+from kaboa.parser import Recipe, parse
 
 
-def _show(path: Path) -> None:
+def _load(path: Path) -> Recipe:
+    """Parse a file, printing warnings and exiting on errors."""
+    color = use_color(sys.stderr)
     try:
         recipe = parse(path.read_text(encoding="utf-8"), str(path))
     except KaboaSyntaxError as error:
-        print(error.render(color=use_color(sys.stderr)), file=sys.stderr)
+        print(error.render(color=color), file=sys.stderr)
         sys.exit(1)
-    print(json.dumps(asdict(recipe), indent=2, ensure_ascii=False, default=str))
+    for warning in recipe.warnings:
+        print(warning.render(color=color), end="\n\n", file=sys.stderr)
+    return recipe
+
+
+def _show(path: Path) -> None:
+    data = asdict(_load(path))
+    del data["warnings"]
+    print(json.dumps(data, indent=2, ensure_ascii=False, default=str))
 
 
 def _check(path: Path) -> None:
-    try:
-        _ = parse(path.read_text(encoding="utf-8"), str(path))
-    except KaboaSyntaxError as error:
-        print(error.render(color=use_color(sys.stderr)), file=sys.stderr)
-        sys.exit(1)
+    _load(path)
 
 
 def _lsp() -> None:

@@ -36,6 +36,3 @@ TODO:
     - Multiple h1 headings detected
     - Ingredient that was declared in an invisible block was not used outside of it.
     - Units that are very similar (e.g. "tbsp" vs. "tbsp.", but not "g" vs. "mg")
-- LSP / VS Code Extension:
-    - Ingredients are displayed in white; also parse amounts and color numbers differently.
-    - Fix syntax highlighting in code blocks; kaboa elements must not be detected.

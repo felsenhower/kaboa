@@ -4,7 +4,7 @@ from importlib.metadata import version
 from lsprotocol import types
 from pygls.lsp.server import LanguageServer
 
-from kaboa.errors import KaboaSyntaxError
+from kaboa.errors import Diagnostic, KaboaSyntaxError
 from kaboa.parser import parse
 
 # Standard token types, so themes color them without extra configuration.
@@ -28,25 +28,31 @@ def _position(source: str, offset: int) -> types.Position:
     )
 
 
-def _to_diagnostic(source: str, error: KaboaSyntaxError) -> types.Diagnostic:
-    message = f"{error.message}: {error.label}"
-    if error.help:
-        message += f"\nhelp: {error.help}"
-    start, end = error.span
+_SEVERITIES = {
+    "error": types.DiagnosticSeverity.Error,
+    "warning": types.DiagnosticSeverity.Warning,
+}
+
+
+def _to_diagnostic(source: str, diagnostic: Diagnostic) -> types.Diagnostic:
+    message = f"{diagnostic.message}: {diagnostic.label}"
+    if diagnostic.help:
+        message += f"\nhelp: {diagnostic.help}"
+    start, end = diagnostic.span
     return types.Diagnostic(
         range=types.Range(_position(source, start), _position(source, end)),
         message=message,
-        severity=types.DiagnosticSeverity.Error,
+        severity=_SEVERITIES[diagnostic.severity],
         source="kaboa",
     )
 
 
 def diagnose(source: str) -> list[types.Diagnostic]:
     try:
-        parse(source)
+        recipe = parse(source)
     except KaboaSyntaxError as error:
         return [_to_diagnostic(source, error)]
-    return []
+    return [_to_diagnostic(source, warning) for warning in recipe.warnings]
 
 
 def _line_pieces(source: str, start: int, end: int) -> Iterator[tuple[int, int, int]]:

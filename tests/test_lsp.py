@@ -2,6 +2,8 @@ import json
 import subprocess
 import sys
 
+from lsprotocol import types
+
 from kaboa.lsp import diagnose, semantic_tokens
 
 INGREDIENT, COOKWARE, KEYWORD = 0, 1, 2
@@ -37,6 +39,16 @@ def test_diagnostic_columns_are_utf16():
     # The emoji is one character in Python but two UTF-16 code units.
     (diagnostic,) = diagnose("\N{GRINNING FACE} Add @{oops")
     assert diagnostic.range.start.character == 8
+
+
+def test_warnings_are_published_as_warning_diagnostics():
+    (diagnostic,) = diagnose("$! @cheese\n\nAdd salt.")
+    assert diagnostic.severity == types.DiagnosticSeverity.Warning
+    assert (diagnostic.range.start.line, diagnostic.range.start.character) == (0, 3)
+    assert (diagnostic.range.end.line, diagnostic.range.end.character) == (0, 10)
+    assert diagnostic.message.startswith(
+        "ingredient `cheese` is declared in a hidden block but never used outside of it"
+    )
 
 
 def test_diagnostic_for_frontmatter_error():
