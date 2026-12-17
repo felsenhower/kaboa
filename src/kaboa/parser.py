@@ -52,7 +52,7 @@ class IngredientUsage:
 
 
 @dataclass(frozen=True)
-class Cookware:
+class CookwareUsage:
     name: str
     used_at: Span
 
@@ -63,16 +63,16 @@ class Step:
     # Offset of `text` in the source.
     start: int
     ingredients: list[IngredientUsage] = field(default_factory=list)
-    cookware: list[Cookware] = field(default_factory=list)
+    cookware: list[CookwareUsage] = field(default_factory=list)
     # Spans into `text` from a `$!` to the end of its line; not to be rendered.
     hidden: list[Span] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
-class StepUsage:
+class StepUsage[T]:
     # Index into `Recipe.steps`.
     step: int
-    usage: IngredientUsage
+    usage: T
 
 
 @dataclass
@@ -80,10 +80,23 @@ class Ingredient:
     # As written at the declaration.
     name: str
     # In source order.
-    usages: list[StepUsage]
+    usages: list[StepUsage[IngredientUsage]]
 
     @property
-    def declared_at(self) -> StepUsage:
+    def declared_at(self) -> StepUsage[IngredientUsage]:
+        """The first usage is the declaration."""
+        return self.usages[0]
+
+
+@dataclass
+class Cookware:
+    # As written at the declaration.
+    name: str
+    # In source order.
+    usages: list[StepUsage[CookwareUsage]]
+
+    @property
+    def declared_at(self) -> StepUsage[CookwareUsage]:
         """The first usage is the declaration."""
         return self.usages[0]
 
@@ -92,12 +105,13 @@ class Ingredient:
 class Recipe:
     metadata: dict[str, Any]
     steps: list[Step]
-    # Keyed by `ingredient_key(name)`, in order of declaration.
+    # Both keyed by `name_key(name)`, in order of declaration.
     ingredients: dict[str, Ingredient] = field(default_factory=dict)
+    cookware: dict[str, Cookware] = field(default_factory=dict)
     warnings: list[KaboaWarning] = field(default_factory=list)
 
 
-def ingredient_key(name: str) -> str:
+def name_key(name: str) -> str:
     return " ".join(name.split()).casefold()
 
 
@@ -370,7 +384,7 @@ def _parse_step(source: str, start: int, end: int, path: str | None) -> Step:
         if is_ingredient:
             step.ingredients.append(IngredientUsage(name, used_at, amount))
         else:
-            step.cookware.append(Cookware(name, used_at))
+            step.cookware.append(CookwareUsage(name, used_at))
         pos = used_at[1]
     return step
 
@@ -380,7 +394,11 @@ def _is_hidden(step: Step, span: Span) -> bool:
 
 
 def _unused_declarations(
-    source: str, path: str | None, steps: list[Step], ingredients: dict[str, Ingredient]
+    source: str,
+    path: str | None,
+    steps: list[Step],
+    ingredients: dict[str, Ingredient],
+    cookware: dict[str, Cookware],
 ) -> list[KaboaWarning]:
     def warn(kind: str, name: str, step: int, used_at: Span) -> KaboaWarning:
         start = steps[step].start
@@ -400,16 +418,12 @@ def _unused_declarations(
             warnings.append(
                 warn("ingredient", ingredient.name, declared.step, declared.usage.used_at)
             )
-
-    cookware: dict[str, list[tuple[int, Cookware]]] = {}
-    for index, step in enumerate(steps):
-        for item in step.cookware:
-            cookware.setdefault(ingredient_key(item.name), []).append((index, item))
-    for usages in cookware.values():
-        if all(_is_hidden(steps[index], item.used_at) for index, item in usages):
-            index, declared = usages[0]
-            warnings.append(warn("cookware", declared.name, index, declared.used_at))
-
+    for item in cookware.values():
+        if all(_is_hidden(steps[u.step], u.usage.used_at) for u in item.usages):
+            declared = item.declared_at
+            warnings.append(
+                warn("cookware", item.name, declared.step, declared.usage.used_at)
+            )
     return warnings
 
 
@@ -466,15 +480,25 @@ def parse(source: str, path: str | None = None) -> Recipe:
         for start, end in _split_steps(source, body_start)
     ]
     ingredients: dict[str, Ingredient] = {}
+    cookware: dict[str, Cookware] = {}
     for index, step in enumerate(steps):
-        for usage in step.ingredients:
+        for ingredient_usage in step.ingredients:
             ingredient = ingredients.setdefault(
-                ingredient_key(usage.name), Ingredient(usage.name, [])
+                name_key(ingredient_usage.name), Ingredient(ingredient_usage.name, [])
             )
-            ingredient.usages.append(StepUsage(index, usage))
-    warnings = _unused_declarations(source, path, steps, ingredients) + _similar_units(
-        source, path, steps
-    )
+            ingredient.usages.append(StepUsage(index, ingredient_usage))
+        for cookware_usage in step.cookware:
+            item = cookware.setdefault(
+                name_key(cookware_usage.name), Cookware(cookware_usage.name, [])
+            )
+            item.usages.append(StepUsage(index, cookware_usage))
+    warnings = _unused_declarations(
+        source, path, steps, ingredients, cookware
+    ) + _similar_units(source, path, steps)
     return Recipe(
-        metadata, steps, ingredients, sorted(warnings, key=lambda warning: warning.span)
+        metadata,
+        steps,
+        ingredients,
+        cookware,
+        sorted(warnings, key=lambda warning: warning.span),
     )

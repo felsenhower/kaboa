@@ -74,8 +74,8 @@ def semantic_tokens(source: str) -> list[int]:
     except KaboaSyntaxError:
         return []
     declarations = {
-        (ingredient.declared_at.step, ingredient.declared_at.usage.used_at)
-        for ingredient in recipe.ingredients.values()
+        (element.declared_at.step, element.declared_at.usage.used_at)
+        for element in (*recipe.ingredients.values(), *recipe.cookware.values())
     }
     spans: list[tuple[int, int, int, int]] = []
     for index, step in enumerate(recipe.steps):
@@ -84,8 +84,9 @@ def semantic_tokens(source: str) -> list[int]:
             start, end = usage.used_at
             spans.append((step.start + start, step.start + end, _INGREDIENT, modifiers))
         for cookware in step.cookware:
+            modifiers = _DECLARATION if (index, cookware.used_at) in declarations else 0
             start, end = cookware.used_at
-            spans.append((step.start + start, step.start + end, _COOKWARE, 0))
+            spans.append((step.start + start, step.start + end, _COOKWARE, modifiers))
         for start, _ in step.hidden:
             spans.append((step.start + start, step.start + start + 2, _KEYWORD, 0))
     spans.sort()

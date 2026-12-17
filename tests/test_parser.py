@@ -332,6 +332,27 @@ def test_ingredient_identity_ignores_case_and_spacing():
     assert len(recipe.ingredients["water"].usages) == 3
 
 
+def test_recipe_cookware():
+    recipe = parse(
+        "$! #{small pot}\n\nHeat in a #{Small Pot}. Then use a #pan.\n\nClean the #pan."
+    )
+    assert list(recipe.cookware) == ["small pot", "pan"]
+    pot = recipe.cookware["small pot"]
+    assert pot.name == "small pot"
+    assert [u.step for u in pot.usages] == [0, 1]
+    assert pot.declared_at.step == 0
+    assert recipe.steps[0].text[slice(*pot.declared_at.usage.used_at)] == "#{small pot}"
+    pan = recipe.cookware["pan"]
+    assert [u.step for u in pan.usages] == [1, 2]
+    assert pan.declared_at.step == 1
+
+
+def test_cookware_and_ingredients_are_tracked_separately():
+    recipe = parse("Add @pot to the #pot.")
+    assert list(recipe.ingredients) == ["pot"]
+    assert list(recipe.cookware) == ["pot"]
+
+
 def test_escaped_dollar_bang_is_literal():
     step = parse("\\$! @salt").steps[0]
     assert step.hidden == []

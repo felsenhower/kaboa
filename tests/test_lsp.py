@@ -63,7 +63,7 @@ def test_semantic_tokens():
         (0, 0, 2, KEYWORD, 0),
         (0, 3, 6, INGREDIENT, DECLARATION),
         (2, 4, 6, INGREDIENT, 0),
-        (2, 16, 4, COOKWARE, 0),
+        (2, 16, 4, COOKWARE, DECLARATION),
     ]
 
 
