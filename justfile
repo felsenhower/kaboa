@@ -5,6 +5,9 @@ VERSION := `grep -oP '(?<=version = ")[^"]+' pyproject.toml`
 install:
     uv tool install --editable .
 
+build-vscode-ext:
+    cd vscode && npm install
+
 check:
     uv run pytest
     uv run ruff check
