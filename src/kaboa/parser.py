@@ -3,7 +3,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from parsimonious.exceptions import ParseError
@@ -19,6 +19,8 @@ _STEP_SEPARATOR = re.compile(r"\n\s*\n")
 _START = re.compile(r"(?<![\w&\\])[@#](?=[^\W\d]|\{)")
 _HIDDEN = re.compile(r"^\s*(\$!)", re.MULTILINE)
 _BANG = re.compile(r"(?<!\\)\$!")
+_ATX_HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
+_SETEXT_UNDERLINE = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
 
 # Matched from the character after the sigil; the match may be a prefix of the text.
 _GRAMMAR = Grammar(
@@ -57,6 +59,12 @@ class CookwareUsage:
     used_at: Span
 
 
+@dataclass(frozen=True)
+class Heading:
+    level: int
+    text: str
+
+
 @dataclass
 class Step:
     text: str
@@ -66,6 +74,12 @@ class Step:
     cookware: list[CookwareUsage] = field(default_factory=list)
     # Spans into `text` from a `$!` to the end of its line; not to be rendered.
     hidden: list[Span] = field(default_factory=list)
+    # Only `step` blocks are cooking steps; the others are structure.
+    kind: Literal["step", "heading", "declaration"] = "step"
+    heading: Heading | None = None
+
+    def is_hidden(self, span: Span) -> bool:
+        return any(start <= span[0] and span[1] <= end for start, end in self.hidden)
 
 
 @dataclass(frozen=True)
@@ -109,6 +123,8 @@ class Recipe:
     ingredients: dict[str, Ingredient] = field(default_factory=dict)
     cookware: dict[str, Cookware] = field(default_factory=dict)
     warnings: list[KaboaWarning] = field(default_factory=list)
+    # From the front matter or the first level 1 heading.
+    title: str | None = None
 
 
 def name_key(name: str) -> str:
@@ -386,11 +402,27 @@ def _parse_step(source: str, start: int, end: int, path: str | None) -> Step:
         else:
             step.cookware.append(CookwareUsage(name, used_at))
         pos = used_at[1]
+    _classify(step)
     return step
 
 
-def _is_hidden(step: Step, span: Span) -> bool:
-    return any(start <= span[0] and span[1] <= end for start, end in step.hidden)
+def _classify(step: Step) -> None:
+    visible = []
+    pos = 0
+    for start, end in step.hidden:
+        visible.append(step.text[pos:start])
+        pos = end
+    visible.append(step.text[pos:])
+    lines = [line for line in "".join(visible).split("\n") if line.strip()]
+    if not lines:
+        step.kind = "declaration"
+    elif len(lines) == 1 and (atx := _ATX_HEADING.match(lines[0])):
+        rest = lines[0][atx.end(1) :].strip()
+        text = re.sub(r"(?:^|[ \t]+)#+$", "", rest).strip()
+        step.kind, step.heading = "heading", Heading(len(atx.group(1)), text)
+    elif len(lines) == 2 and (setext := _SETEXT_UNDERLINE.match(lines[1])):
+        level = 1 if setext.group(1).startswith("=") else 2
+        step.kind, step.heading = "heading", Heading(level, lines[0].strip())
 
 
 def _unused_declarations(
@@ -413,13 +445,13 @@ def _unused_declarations(
 
     warnings = []
     for ingredient in ingredients.values():
-        if all(_is_hidden(steps[u.step], u.usage.used_at) for u in ingredient.usages):
+        if all(steps[u.step].is_hidden(u.usage.used_at) for u in ingredient.usages):
             declared = ingredient.declared_at
             warnings.append(
                 warn("ingredient", ingredient.name, declared.step, declared.usage.used_at)
             )
     for item in cookware.values():
-        if all(_is_hidden(steps[u.step], u.usage.used_at) for u in item.usages):
+        if all(steps[u.step].is_hidden(u.usage.used_at) for u in item.usages):
             declared = item.declared_at
             warnings.append(
                 warn("cookware", item.name, declared.step, declared.usage.used_at)
@@ -495,10 +527,30 @@ def parse(source: str, path: str | None = None) -> Recipe:
     warnings = _unused_declarations(
         source, path, steps, ingredients, cookware
     ) + _similar_units(source, path, steps)
+
+    heading = next((s for s in steps if s.heading and s.heading.level == 1), None)
+    declared_title = metadata.get("title")
+    if declared_title is not None and heading is not None:
+        first_line = heading.text.split("\n", 1)[0]
+        warnings.append(
+            KaboaWarning(
+                "the recipe title is set twice",
+                source,
+                (heading.start, heading.start + len(first_line)),
+                "ignored: the front matter already sets `title`",
+                path=path,
+                help="remove this heading or the `title` field",
+            )
+        )
+    if declared_title is not None:
+        title = str(declared_title)
+    else:
+        title = heading.heading.text if heading and heading.heading else None
     return Recipe(
         metadata,
         steps,
         ingredients,
         cookware,
         sorted(warnings, key=lambda warning: warning.span),
+        title or None,
     )

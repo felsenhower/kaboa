@@ -1,4 +1,5 @@
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from fractions import Fraction
@@ -167,3 +168,70 @@ def parse_amount(text: str, *, is_part: bool, offset: int = 0) -> Amount:
             )
         unit_at = (offset + lead + unit_node.start, offset + lead + unit_node.end)
     return Amount(Quantity(value, unit, unit_at), is_part, approximate)
+
+
+def _add(a: Number, b: Number) -> Number:
+    if isinstance(a, Decimal) and isinstance(b, Decimal):
+        return a + b
+    # Decimals and fractions can't be added directly.
+    return Fraction(a) + Fraction(b)
+
+
+def _add_values(a: Number | Range, b: Number | Range) -> Number | Range:
+    a_low, a_high = (a.low, a.high) if isinstance(a, Range) else (a, a)
+    b_low, b_high = (b.low, b.high) if isinstance(b, Range) else (b, b)
+    low, high = _add(a_low, b_low), _add(a_high, b_high)
+    return Range(low, high) if isinstance(a, Range) or isinstance(b, Range) else low
+
+
+def total(amounts: Iterable[Amount]) -> list[Amount]:
+    """Sum what an ingredient needs; parts and "the rest" don't add to it.
+
+    Quantities are summed per unit and ranges add end to end. The result is
+    approximate if any of its parts is. Identical texts are kept once.
+    """
+    sums: dict[tuple[str, str | None], Amount] = {}
+    for amount in amounts:
+        if amount.is_part or amount.value is None:
+            continue
+        match amount.value:
+            case Text(text=text):
+                sums.setdefault(("text", text), amount)
+            case Quantity(value=value, unit=unit):
+                key = ("quantity", unit)
+                previous = sums.get(key)
+                if previous is None:
+                    sums[key] = Amount(Quantity(value, unit), False, amount.approximate)
+                    continue
+                assert isinstance(previous.value, Quantity)
+                summed = _add_values(previous.value.value, value)
+                sums[key] = Amount(
+                    Quantity(summed, unit), False, previous.approximate or amount.approximate
+                )
+    return list(sums.values())
+
+
+def format_number(number: Number) -> str:
+    if isinstance(number, Fraction):
+        whole, rest = divmod(number.numerator, number.denominator)
+        if rest == 0:
+            return str(whole)
+        fraction = f"{rest}/{number.denominator}"
+        return f"{whole} {fraction}" if whole else fraction
+    return format(number.normalize(), "f")
+
+
+def format_amount(amount: Amount, *, approximate: str = "ca.") -> str:
+    """Display an amount, e.g. `500 g`, `1\u20132 tbsp` or `ca. 1/2 tsp`."""
+    match amount.value:
+        case None:
+            return ""
+        case Text(text=text):
+            body = text
+        case Quantity(value=value, unit=unit):
+            if isinstance(value, Range):
+                number = f"{format_number(value.low)}\u2013{format_number(value.high)}"
+            else:
+                number = format_number(value)
+            body = f"{number} {unit}" if unit else number
+    return f"{approximate} {body}" if amount.approximate else body

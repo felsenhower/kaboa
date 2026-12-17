@@ -1,0 +1,309 @@
+from decimal import Decimal
+from fractions import Fraction
+
+import pytest
+
+import kaboa
+from kaboa.amounts import (
+    Amount,
+    Quantity,
+    Range,
+    format_amount,
+    parse_amount,
+    total,
+)
+from kaboa.parser import Heading, parse
+from kaboa.render import render_html, render_markdown
+
+D = Decimal
+
+
+def amount(text, *, is_part=False):
+    return parse_amount(text, is_part=is_part)
+
+
+def test_total_sums_per_unit():
+    assert total([amount("500:g"), amount("250:g")]) == [
+        Amount(Quantity(D("750"), "g"), False)
+    ]
+
+
+def test_total_keeps_different_units_apart_in_order():
+    assert total([amount("1:cup"), amount("2:tbsp"), amount("1:cup")]) == [
+        Amount(Quantity(D("2"), "cup"), False),
+        Amount(Quantity(D("2"), "tbsp"), False),
+    ]
+
+
+def test_total_adds_ranges_end_to_end():
+    assert total([amount("1-2:tbsp"), amount("1:tbsp")]) == [
+        Amount(Quantity(Range(D("2"), D("3")), "tbsp"), False)
+    ]
+
+
+def test_total_is_exact_for_decimals_and_mixed_with_fractions():
+    assert total([amount("0.1"), amount("0.2")])[0].value == Quantity(D("0.3"))
+    assert total([amount("1/2:cup"), amount("0.5:cup")])[0].value == Quantity(
+        Fraction(1), "cup"
+    )
+
+
+def test_total_is_approximate_if_any_part_is():
+    assert total([amount("~1:cup"), amount("1:cup")])[0].approximate
+
+
+def test_total_ignores_parts_and_the_rest():
+    assert total([amount("50:g", is_part=True), amount("", is_part=True)]) == []
+
+
+def test_total_keeps_identical_texts_once():
+    assert total([amount("{to taste}"), amount("{to taste}"), amount("1")]) == [
+        amount("{to taste}"),
+        amount("1"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("500:g", "500 g"),
+        ("2", "2"),
+        (".5", "0.5"),
+        ("0.10", "0.1"),
+        ("100", "100"),
+        ("1-2:tbsp", "1\u20132 tbsp"),
+        ("~1/2:tsp", "ca. 1/2 tsp"),
+        ("3/2:cup", "1 1/2 cup"),
+        ("4/2", "2"),
+        ("{to taste}", "to taste"),
+        ("~{a pinch}", "ca. a pinch"),
+        ("1:{heaped tbsp}", "1 heaped tbsp"),
+    ],
+)
+def test_format_amount(text, expected):
+    assert format_amount(amount(text)) == expected
+
+
+def test_format_the_rest_is_empty():
+    assert format_amount(amount("", is_part=True)) == ""
+
+
+SAMPLE = """\
+---
+title: Hot Chocolate
+servings: 2
+tags: [drink, sweet]
+source: {name: Grandma, url: "https://example.org/r"}
+description: A *warm* drink.
+---
+
+$! @{milk = 500:ml}
+$! #{small pot}
+
+## Preparation
+
+Pour the @milk into a #{small pot}.
+$! @{dark chocolate = 200:g}
+Break @{dark chocolate =- 50:g} into pieces.
+
+## Cooking
+
+Stir in @{cocoa powder = 1-2:{heaped tbsp}} and the @{dark chocolate =-}.
+"""
+
+
+def test_markdown_layout():
+    assert render_markdown(parse(SAMPLE)) == """\
+# Hot Chocolate
+
+A *warm* drink.
+
+- **Source:** [Grandma](https://example.org/r)
+- **Servings:** 2
+- **Tags:** drink, sweet
+
+## Ingredients
+
+| Ingredient | Amount | Steps |
+| --- | --- | --- |
+| **milk** | 500 ml | 1 |
+| **dark chocolate** | 200 g | 1, 2 |
+| **cocoa powder** | 1\u20132 heaped tbsp | 2 |
+
+## Cookware
+
+| Cookware | Steps |
+| --- | --- |
+| *small pot* | 1 |
+
+## Preparation
+
+1. Pour the **milk** into a *small pot*.
+   Break **dark chocolate** into pieces.
+
+## Cooking
+
+2. Stir in **cocoa powder** and the **dark chocolate**.
+"""
+
+
+def test_markdown_adds_a_steps_heading_unless_the_recipe_has_its_own():
+    assert render_markdown(parse("Mix @a.")).endswith("## Steps\n\n1. Mix **a**.\n")
+    assert "## Steps" not in render_markdown(parse("## Prep\n\nMix @a."))
+
+
+def test_markdown_has_no_empty_sections():
+    assert render_markdown(parse("Stir.")) == "## Steps\n\n1. Stir.\n"
+
+
+def test_markdown_removes_hidden_lines_without_splitting_the_step():
+    markdown = render_markdown(parse("Add @a.\n  $! @b\nStir @b."))
+    assert markdown.endswith("1. Add **a**.\n   Stir **b**.\n")
+
+
+def test_markdown_indents_continuation_lines_of_long_numbers():
+    steps = "\n\n".join(f"Step {i}\nmore" for i in range(1, 11))
+    assert render_markdown(parse(steps)).endswith("10. Step 10\n    more\n")
+
+
+def test_markdown_escapes_pipes_in_table_cells():
+    markdown = render_markdown(parse("Add @{a|b = {x|y}}."))
+    assert "| **a\\|b** | x\\|y | 1 |" in markdown
+
+
+@pytest.mark.parametrize(
+    ("source", "title"),
+    [
+        ("---\ntitle: Pasta\n---\n\nBoil @water.", "Pasta"),
+        ("# Pasta\n\nBoil @water.", "Pasta"),
+        ("Pasta\n=====\n\nBoil @water.", "Pasta"),
+    ],
+)
+def test_title_is_shown_once(source, title):
+    recipe = parse(source)
+    assert recipe.title == title
+    assert recipe.warnings == []
+    markdown = render_markdown(recipe)
+    assert markdown.startswith(f"# {title}\n")
+    assert markdown.count(title) == 1
+
+
+def test_no_title():
+    assert parse("Boil @water.").title is None
+    assert not render_markdown(parse("Boil @water.")).startswith("#  ")
+
+
+def test_warning_when_title_is_set_twice():
+    recipe = parse("---\ntitle: Pasta\n---\n\n# Spaghetti\n\nBoil @water.")
+    assert recipe.title == "Pasta"
+    (warning,) = recipe.warnings
+    assert warning.message == "the recipe title is set twice"
+    assert warning.source[slice(*warning.span)] == "# Spaghetti"
+    assert "Spaghetti" not in render_markdown(recipe)
+
+
+def test_only_the_first_level_one_heading_is_the_title():
+    markdown = render_markdown(parse("# One\n\nA @a.\n\n# Two\n\nB @b."))
+    assert markdown.startswith("# One\n")
+    assert "# Two\n\n2. B **b**." in markdown
+
+
+@pytest.mark.parametrize(
+    ("block", "kind", "heading"),
+    [
+        ("# Title", "heading", Heading(1, "Title")),
+        ("### Deep ###", "heading", Heading(3, "Deep")),
+        ("##", "heading", Heading(2, "")),
+        ("Title\n=====", "heading", Heading(1, "Title")),
+        ("Title\n-----", "heading", Heading(2, "Title")),
+        ("#pot is cookware", "step", None),
+        ("####### too deep", "step", None),
+        ("#nospace", "step", None),
+        ("Just text.", "step", None),
+        ("$! @a", "declaration", None),
+        ("$! @a\n$! #b", "declaration", None),
+    ],
+)
+def test_block_kinds(block, kind, heading):
+    (step,) = parse(block).steps
+    assert (step.kind, step.heading) == (kind, heading)
+
+
+def test_hidden_lines_do_not_make_a_heading_a_step():
+    (step,) = parse("$! @a\n## Prep").steps
+    assert step.kind == "heading"
+
+
+def test_html_page_structure():
+    html = render_html(parse(SAMPLE))
+    assert html.startswith("<!doctype html>\n<html>")
+    assert "<title>Hot Chocolate</title>" in html
+    for name in ["header", "metadata", "ingredients", "cookware", "steps"]:
+        assert f'<section class="kaboa-{name}">' in html
+    assert html.count("<section") == html.count("</section>") == 5
+    assert "<table>" in html and "<ol" in html
+
+
+def test_html_elements_are_spans_with_data_attributes():
+    html = render_html(parse(SAMPLE))
+    assert (
+        '<span class="kaboa-ingredient" data-ingredient="milk">milk</span>' in html
+    )
+    assert (
+        '<span class="kaboa-cookware" data-cookware="small pot">small pot</span>'
+        in html
+    )
+    assert (
+        '<span class="kaboa-ingredient" data-ingredient="dark chocolate" '
+        'data-part="true" data-amount="50 g">dark chocolate</span>'
+    ) in html
+    assert (
+        '<span class="kaboa-ingredient" data-ingredient="cocoa powder" '
+        'data-amount="1\u20132 heaped tbsp">cocoa powder</span>'
+    ) in html
+
+
+def test_html_keeps_markdown_inside_names_and_escapes_attributes():
+    html = render_html(parse('Add @{**fresh** "milk" = {say "hi" & <b>}}.'))
+    assert (
+        '<li>Add <span class="kaboa-ingredient" data-ingredient="**fresh** &quot;milk&quot;" '
+        'data-amount="say &quot;hi&quot; &amp; &lt;b&gt;"><strong>fresh</strong> '
+        "&quot;milk&quot;</span>.</li>"
+    ) in html.replace("\n", "")
+
+
+def test_html_language_and_title_escaping():
+    html = render_html(parse("---\ntitle: A <b> & C\nlocale: de_DE\n---\n\nMix @a."))
+    assert '<html lang="de-DE">' in html
+    assert "<title>A &lt;b&gt; &amp; C</title>" in html
+
+
+def test_html_has_no_empty_sections():
+    html = render_html(parse("Stir."))
+    assert 'class="kaboa-steps"' in html
+    assert "kaboa-ingredients" not in html.split("</style>")[1]
+
+
+@pytest.mark.parametrize(
+    ("args", "start"),
+    [
+        (["compile", "{path}"], "# Pasta\n"),
+        (["compile", "{path}", "-t", "markdown"], "# Pasta\n"),
+        (["compile", "{path}", "--target", "html"], "<!doctype html>"),
+    ],
+)
+def test_cli_compile(tmp_path, monkeypatch, capsys, args, start):
+    path = tmp_path / "r.kaboa"
+    path.write_text("# Pasta\n\nBoil @water.")
+    monkeypatch.setattr("sys.argv", ["kaboa", *(a.format(path=path) for a in args)])
+    kaboa.main()
+    assert capsys.readouterr().out.startswith(start)
+
+
+def test_cli_compile_rejects_unknown_targets(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "r.kaboa"
+    path.write_text("Boil @water.")
+    monkeypatch.setattr("sys.argv", ["kaboa", "compile", str(path), "-t", "pdf"])
+    with pytest.raises(SystemExit) as info:
+        kaboa.main()
+    assert info.value.code == 2

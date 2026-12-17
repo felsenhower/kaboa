@@ -6,6 +6,7 @@ from pathlib import Path
 
 from kaboa.errors import KaboaSyntaxError, use_color
 from kaboa.parser import Recipe, parse
+from kaboa.render import render_html, render_markdown
 
 
 def _load(path: Path) -> Recipe:
@@ -31,6 +32,11 @@ def _check(path: Path) -> None:
     _load(path)
 
 
+def _compile(path: Path, target: str) -> None:
+    recipe = _load(path)
+    sys.stdout.write(render_html(recipe) if target == "html" else render_markdown(recipe))
+
+
 def _lsp() -> None:
     from kaboa.lsp import start
     start()
@@ -41,8 +47,11 @@ def _build_parser() -> argparse.ArgumentParser:
     operations = parser.add_subparsers(dest="operation", required=True, metavar="operation")
     show = operations.add_parser("show", help="print the parsed recipe as JSON")
     show.add_argument("file", type=Path)
-    compile_ = operations.add_parser("compile", help="transpile a recipe to Markdown")
+    compile_ = operations.add_parser("compile", help="transpile a recipe to Markdown or HTML")
     compile_.add_argument("file", type=Path)
+    compile_.add_argument(
+        "-t", "--target", choices=["markdown", "html"], default="markdown"
+    )
     check = operations.add_parser("check", help="check the syntax of a recipe")
     check.add_argument("file", type=Path)
     operations.add_parser("lsp", help="start the language server")
@@ -56,6 +65,8 @@ def main() -> None:
             _show(args.file)
         case "check":
             _check(args.file)
+        case "compile":
+            _compile(args.file, args.target)
         case "lsp":
             _lsp()
         case _:
