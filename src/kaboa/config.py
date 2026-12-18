@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from yaml.nodes import MappingNode, Node, ScalarNode
+from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 from kaboa.errors import KaboaSyntaxError
 
@@ -39,8 +39,18 @@ class HtmlConfig:
 
 
 @dataclass(frozen=True)
+class MetadataConfig:
+    # Regular expressions that must match a whole front matter key.
+    allow: tuple[str, ...] = (".*",)
+    deny: tuple[str, ...] = ()
+    # Shown instead of a key; any key can have one.
+    labels: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Config:
     labels: Labels = field(default_factory=Labels)
+    metadata: MetadataConfig = field(default_factory=MetadataConfig)
     markdown: MarkdownConfig = field(default_factory=MarkdownConfig)
     html: HtmlConfig = field(default_factory=HtmlConfig)
 
@@ -48,6 +58,7 @@ class Config:
 # Nested mappings are sections; strings name the validator of a value.
 _SCHEMA: dict[str, Any] = {
     "labels": {field.name: "string" for field in fields(Labels)},
+    "metadata": {"allow": "patterns", "deny": "patterns", "labels": "translations"},
     "markdown": {"ingredient": "template", "cookware": "template"},
     "html": {
         "colors": {"ingredient": "color", "cookware": "color"},
@@ -117,6 +128,40 @@ class _Reader:
             raise self.error("expected a string", node, "this is not a string")
         return node.value
 
+    def _patterns(self, node: Node) -> tuple[str, ...]:
+        if isinstance(node, ScalarNode) and node.tag == _NULL:
+            return ()
+        if not isinstance(node, SequenceNode):
+            raise self.error(
+                "expected a list",
+                node,
+                "this is not a list of patterns",
+                'write a list, e.g. `["servings", "time.*"]`',
+            )
+        patterns = []
+        for item in node.value:
+            pattern = self._string(item)
+            try:
+                re.compile(pattern)
+            except re.error as error:
+                raise self.error(
+                    "invalid pattern",
+                    item,
+                    error.msg,
+                    "patterns are regular expressions that must match a whole key",
+                ) from None
+            patterns.append(pattern)
+        return tuple(patterns)
+
+    def _translations(self, node: Node) -> dict[str, str]:
+        if isinstance(node, ScalarNode) and node.tag == _NULL:
+            return {}
+        if not isinstance(node, MappingNode):
+            raise self.error(
+                "expected a mapping", node, "this should map keys to their labels"
+            )
+        return {self._string(key): self._string(value) for key, value in node.value}
+
     def _template(self, node: Node) -> str:
         text = self._string(node)
         if "{name}" not in text:
@@ -177,6 +222,7 @@ def load_config(path: Path) -> Config:
     }
     return Config(
         labels=replace(Labels(), **data.get("labels", {})),
+        metadata=replace(MetadataConfig(), **data.get("metadata", {})),
         markdown=replace(MarkdownConfig(), **data.get("markdown", {})),
         html=replace(
             HtmlConfig(), **{k: v for k, v in overrides.items() if v is not None}

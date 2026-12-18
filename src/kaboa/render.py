@@ -7,7 +7,7 @@ from typing import Any
 import comrak
 
 from kaboa.amounts import format_amount, total
-from kaboa.config import Config, MarkdownConfig
+from kaboa.config import Config, MarkdownConfig, MetadataConfig
 from kaboa.parser import (
     HTML_HEADING,
     CookwareUsage,
@@ -94,13 +94,39 @@ def _format_value(value: Any) -> str:
     return "" if value is None else " ".join(str(value).split())
 
 
-def _label(key: str) -> str:
+def _label(key: str, translations: dict[str, str]) -> str:
+    if key in translations:
+        return translations[key]
     text = " ".join(key.replace(".", " ").replace("_", " ").replace("-", " ").split())
     return text[:1].upper() + text[1:]
 
 
-def _header(recipe: Recipe, title: str | None) -> str:
-    metadata = recipe.metadata
+def _visible_metadata(recipe: Recipe, config: MetadataConfig) -> dict[str, Any]:
+    """The front matter keys that are allowed and not denied."""
+    allow = [re.compile(pattern) for pattern in config.allow]
+    deny = [re.compile(pattern) for pattern in config.deny]
+    visible = {}
+    for key, value in recipe.metadata.items():
+        name = str(key)
+        if any(p.fullmatch(name) for p in allow) and not any(
+            p.fullmatch(name) for p in deny
+        ):
+            visible[name] = value
+    return visible
+
+
+def _display_title(recipe: Recipe, metadata: dict[str, Any]) -> str | None:
+    """The text of the first level 1 heading, else the `title` if it is visible."""
+    heading = next(
+        (s.heading for s in recipe.steps if s.heading and s.heading.level == 1), None
+    )
+    if heading and heading.text:
+        return heading.text
+    title = metadata.get("title")
+    return str(title) if title is not None else None
+
+
+def _header(metadata: dict[str, Any], title: str | None) -> str:
     parts = [title] if title else []
     parts += [
         _format_value(metadata[key]) for key in _DESCRIPTION_KEYS if key in metadata
@@ -113,15 +139,14 @@ def _header(recipe: Recipe, title: str | None) -> str:
     return "\n\n".join(parts)
 
 
-def _metadata(recipe: Recipe) -> str:
-    metadata = {str(key): value for key, value in recipe.metadata.items()}
+def _metadata(metadata: dict[str, Any], translations: dict[str, str]) -> str:
     skipped = {"title", *_DESCRIPTION_KEYS, *_IMAGE_KEYS}
     keys = [key for key in _METADATA_ORDER if key in metadata]
     keys += [key for key in metadata if key not in keys and key not in skipped]
     lines = []
     for key in keys:
         if value := _format_value(metadata[key]):
-            lines.append(f"- **{_label(key)}:** {value}")
+            lines.append(f"- **{_label(key, translations)}:** {value}")
     return "\n".join(lines)
 
 
@@ -213,16 +238,17 @@ def _sections(recipe: Recipe, style: Style, config: Config) -> list[Section]:
         (i for i, s in enumerate(recipe.steps) if s.heading and s.heading.level == 1),
         None,
     )
+    metadata = _visible_metadata(recipe, config.metadata)
     title = None
     title_step = recipe.steps[title_block] if title_block is not None else None
     if title_step and title_step.heading and title_step.heading.text:
         title = _heading(title_step, style)
-    elif recipe.title:
-        title = f"# {recipe.title}"
+    elif display_title := _display_title(recipe, metadata):
+        title = f"# {display_title}"
 
     sections = [
-        Section("header", _header(recipe, title)),
-        Section("metadata", _metadata(recipe)),
+        Section("header", _header(metadata, title)),
+        Section("metadata", _metadata(metadata, config.metadata.labels)),
     ]
 
     rows = []
@@ -321,7 +347,9 @@ def render_html(recipe: Recipe, *, config: Config | None = None) -> str:
 
     locale = recipe.metadata.get("locale")
     lang = f' lang="{html.escape(str(locale).replace("_", "-"))}"' if locale else ""
-    title = html.escape(recipe.title or "Recipe")
+    title = html.escape(
+        _display_title(recipe, _visible_metadata(recipe, config.metadata)) or "Recipe"
+    )
     colors = (
         ":root {"
         f"--kaboa-ingredient: {config.html.ingredient_color};\n"
