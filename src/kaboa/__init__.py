@@ -4,6 +4,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from kaboa.config import Config, find_config, load_config
 from kaboa.errors import KaboaSyntaxError, use_color
 from kaboa.parser import Recipe, parse
 from kaboa.render import render_html, render_markdown
@@ -32,9 +33,25 @@ def _check(path: Path) -> None:
     _load(path)
 
 
-def _compile(path: Path, target: str) -> None:
+def _config(recipe_path: Path, explicit: Path | None) -> Config:
+    """Use the given config, else the nearest `kaboa.yaml` above the recipe."""
+    path = explicit or find_config(recipe_path.resolve().parent)
+    if path is None:
+        return Config()
+    try:
+        return load_config(path)
+    except KaboaSyntaxError as error:
+        print(error.render(color=use_color(sys.stderr)), file=sys.stderr)
+        sys.exit(1)
+    except OSError as error:
+        sys.exit(f"kaboa: cannot read {path}: {error.strerror}")
+
+
+def _compile(path: Path, target: str, config_path: Path | None) -> None:
+    config = _config(path, config_path)
     recipe = _load(path)
-    sys.stdout.write(render_html(recipe) if target == "html" else render_markdown(recipe))
+    render = render_html if target == "html" else render_markdown
+    sys.stdout.write(render(recipe, config=config))
 
 
 def _lsp() -> None:
@@ -52,6 +69,12 @@ def _build_parser() -> argparse.ArgumentParser:
     compile_.add_argument(
         "-t", "--target", choices=["markdown", "html"], default="markdown"
     )
+    compile_.add_argument(
+        "-c",
+        "--config",
+        type=Path,
+        help="configuration file (default: the nearest kaboa.yaml above the recipe)",
+    )
     check = operations.add_parser("check", help="check the syntax of a recipe")
     check.add_argument("file", type=Path)
     operations.add_parser("lsp", help="start the language server")
@@ -66,7 +89,7 @@ def main() -> None:
         case "check":
             _check(args.file)
         case "compile":
-            _compile(args.file, args.target)
+            _compile(args.file, args.target, args.config)
         case "lsp":
             _lsp()
         case _:

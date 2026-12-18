@@ -6,17 +6,8 @@ from typing import Any
 import comrak
 
 from kaboa.amounts import format_amount, total
+from kaboa.config import Config, MarkdownConfig
 from kaboa.parser import CookwareUsage, IngredientUsage, Recipe, Step, name_key
-
-
-@dataclass(frozen=True)
-class Labels:
-    ingredients: str = "Ingredients"
-    cookware: str = "Cookware"
-    steps: str = "Steps"
-    ingredient: str = "Ingredient"
-    amount: str = "Amount"
-    used_in: str = "Steps"
 
 
 @dataclass(frozen=True)
@@ -27,10 +18,11 @@ class Style:
     cookware: Callable[[CookwareUsage, str], str]
 
 
-MARKDOWN = Style(
-    ingredient=lambda usage, key: f"**{usage.name}**",
-    cookware=lambda usage, key: f"*{usage.name}*",
-)
+def _markdown_style(config: MarkdownConfig) -> Style:
+    return Style(
+        ingredient=lambda usage, key: config.ingredient.replace("{name}", usage.name),
+        cookware=lambda usage, key: config.cookware.replace("{name}", usage.name),
+    )
 
 
 def _span(css_class: str, attributes: dict[str, str], content: str) -> str:
@@ -38,20 +30,22 @@ def _span(css_class: str, attributes: dict[str, str], content: str) -> str:
     return f'<span class="{css_class}"{data}>{content}</span>'
 
 
-def _html_ingredient(usage: IngredientUsage, key: str) -> str:
-    attributes = {"data-ingredient": key}
-    if usage.amount is not None:
-        if usage.amount.is_part:
-            attributes["data-part"] = "true"
-        if amount := format_amount(usage.amount):
-            attributes["data-amount"] = amount
-    return _span("kaboa-ingredient", attributes, usage.name)
+def _html_style(approximate: str) -> Style:
+    def ingredient(usage: IngredientUsage, key: str) -> str:
+        attributes = {"data-ingredient": key}
+        if usage.amount is not None:
+            if usage.amount.is_part:
+                attributes["data-part"] = "true"
+            if amount := format_amount(usage.amount, approximate=approximate):
+                attributes["data-amount"] = amount
+        return _span("kaboa-ingredient", attributes, usage.name)
 
-
-HTML = Style(
-    ingredient=_html_ingredient,
-    cookware=lambda usage, key: _span("kaboa-cookware", {"data-cookware": key}, usage.name),
-)
+    return Style(
+        ingredient=ingredient,
+        cookware=lambda usage, key: _span(
+            "kaboa-cookware", {"data-cookware": key}, usage.name
+        ),
+    )
 
 # Shown in this order before any other keys.
 _METADATA_ORDER = [
@@ -171,7 +165,8 @@ class Section:
     markdown: str
 
 
-def _sections(recipe: Recipe, style: Style, labels: Labels) -> list[Section]:
+def _sections(recipe: Recipe, style: Style, config: Config) -> list[Section]:
+    labels = config.labels
     numbers: dict[int, int] = {}
     for index, step in enumerate(recipe.steps):
         if step.kind == "step":
@@ -187,10 +182,14 @@ def _sections(recipe: Recipe, style: Style, labels: Labels) -> list[Section]:
         for key, ingredient in recipe.ingredients.items():
             shown = IngredientUsage(ingredient.name, (0, 0))
             amounts = [u.usage.amount for u in ingredient.usages if u.usage.amount]
+            shown_total = " + ".join(
+                format_amount(amount, approximate=labels.approximate)
+                for amount in total(amounts)
+            )
             rows.append(
                 [
                     style.ingredient(shown, key),
-                    " + ".join(format_amount(amount) for amount in total(amounts)),
+                    shown_total,
                     _step_numbers(ingredient.usages, numbers),
                 ]
             )
@@ -228,10 +227,9 @@ def _sections(recipe: Recipe, style: Style, labels: Labels) -> list[Section]:
     return [section for section in sections if section.markdown]
 
 
-def render_markdown(
-    recipe: Recipe, *, style: Style = MARKDOWN, labels: Labels = Labels()
-) -> str:
-    sections = _sections(recipe, style, labels)
+def render_markdown(recipe: Recipe, *, config: Config | None = None) -> str:
+    config = config or Config()
+    sections = _sections(recipe, _markdown_style(config.markdown), config)
     return "\n\n".join(section.markdown for section in sections) + "\n"
 
 
@@ -239,14 +237,15 @@ _CSS = """\
 body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
 table { border-collapse: collapse; margin: 1rem 0; }
 th, td { border: 1px solid #ccc; padding: 0.25rem 0.75rem; text-align: left; }
-.kaboa-ingredient { color: #9a6700; font-weight: 600; }
-.kaboa-cookware { color: #0a7d6c; font-weight: 600; }
+.kaboa-ingredient { color: var(--kaboa-ingredient); font-weight: 600; }
+.kaboa-cookware { color: var(--kaboa-cookware); font-weight: 600; }
 """
 
 
-def render_html(recipe: Recipe, *, labels: Labels = Labels()) -> str:
+def render_html(recipe: Recipe, *, config: Config | None = None) -> str:
     """Render a full HTML page; the recipe's own HTML is kept, so only render trusted recipes."""
-    sections = _sections(recipe, HTML, labels)
+    config = config or Config()
+    sections = _sections(recipe, _html_style(config.labels.approximate), config)
     markdown = "\n\n".join(
         f'<section class="kaboa-{section.name}">\n\n{section.markdown}\n\n</section>'
         for section in sections
@@ -263,10 +262,15 @@ def render_html(recipe: Recipe, *, labels: Labels = Labels()) -> str:
     locale = recipe.metadata.get("locale")
     lang = f' lang="{html.escape(str(locale).replace("_", "-"))}"' if locale else ""
     title = html.escape(recipe.title or "Recipe")
+    colors = (
+        f":root {{ --kaboa-ingredient: {config.html.ingredient_color}; "
+        f"--kaboa-cookware: {config.html.cookware_color}; }}\n"
+    )
+    css = colors + _CSS + config.html.css
     return (
         "<!doctype html>\n"
         f"<html{lang}>\n<head>\n<meta charset=\"utf-8\">\n"
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>{title}</title>\n<style>\n{_CSS}</style>\n</head>\n"
+        f"<title>{title}</title>\n<style>\n{css}\n</style>\n</head>\n"
         f'<body>\n<article class="kaboa-recipe">\n{body}</article>\n</body>\n</html>\n'
     )
