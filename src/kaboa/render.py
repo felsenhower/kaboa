@@ -297,8 +297,8 @@ _CSS = """\
 body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
 table { border-collapse: collapse; margin: 1rem 0; }
 th, td { border: 1px solid #ccc; padding: 0.25rem 0.75rem; text-align: left; }
-.kaboa-ingredient { color: var(--kaboa-ingredient); font-weight: 600; }
-.kaboa-cookware { color: var(--kaboa-cookware); font-weight: 600; }
+.kaboa-ingredient { color: var(--kaboa-ingredient); background-color: var(--kaboa-ingredient-bg); font-weight: 600; border-radius: 6px; padding: 1px 6px; }
+.kaboa-cookware { color: var(--kaboa-cookware); background-color: var(--kaboa-cookware-bg); font-weight: 600; border-radius: 6px; padding: 1px 6px; }
 """
 
 
@@ -323,8 +323,12 @@ def render_html(recipe: Recipe, *, config: Config | None = None) -> str:
     lang = f' lang="{html.escape(str(locale).replace("_", "-"))}"' if locale else ""
     title = html.escape(recipe.title or "Recipe")
     colors = (
-        f":root {{ --kaboa-ingredient: {config.html.ingredient_color}; "
-        f"--kaboa-cookware: {config.html.cookware_color}; }}\n"
+        ":root {"
+        f"--kaboa-ingredient: {config.html.ingredient_color};\n"
+        f"--kaboa-cookware: {config.html.cookware_color};\n"
+        "--kaboa-ingredient-bg: rgb(from var(--kaboa-ingredient) r g b / 12%);\n"
+        "--kaboa-cookware-bg: rgb(from var(--kaboa-cookware) r g b / 12%);\n"
+        "}\n"
     )
     css = colors + _CSS + config.html.css
     return (

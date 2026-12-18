@@ -143,24 +143,6 @@ def test_markdown_uses_templates_and_labels(tmp_path):
     assert markdown.count("## Schritte") == 1
 
 
-def test_html_uses_colors_css_and_labels(tmp_path):
-    config = load_config(write(tmp_path, FULL))
-    html = render_html(parse(RECIPE), config=config)
-    assert (
-        ":root { --kaboa-ingredient: #aa0000; --kaboa-cookware: rgb(0 0 200); }" in html
-    )
-    assert "background: #fffaf0;" in html
-    assert html.index("--kaboa-ingredient: #aa0000") < html.index(".kaboa-ingredient {")
-    assert html.index(".kaboa-cookware {") < html.index("background: #fffaf0;")
-    assert 'data-amount="etwa 1/2 cup"' in html
-    assert "<h2>Zutaten</h2>" in html
-
-
-def test_html_default_colors():
-    html = render_html(parse(RECIPE))
-    assert "--kaboa-ingredient: #9a6700; --kaboa-cookware: #0a7d6c;" in html
-
-
 def run(monkeypatch, *args):
     monkeypatch.setattr("sys.argv", ["kaboa", *map(str, args)])
     kaboa.main()

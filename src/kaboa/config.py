@@ -32,8 +32,8 @@ class MarkdownConfig:
 
 @dataclass(frozen=True)
 class HtmlConfig:
-    ingredient_color: str = "#9a6700"
-    cookware_color: str = "#0a7d6c"
+    ingredient_color: str = r"hsl(30deg 100% 45%)"
+    cookware_color: str = r"hsl(190deg 100% 30%)"
     # Appended to the default stylesheet.
     css: str = ""
 
