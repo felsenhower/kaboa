@@ -12,6 +12,7 @@ check:
     uv run pytest
     uv run ruff check
     uv run ty check
+    uv run ruff format --check
 
 # Bump version to NEW_VERSION
 bump-version NEW_VERSION:

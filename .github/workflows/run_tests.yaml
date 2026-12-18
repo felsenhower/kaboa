@@ -28,3 +28,6 @@ jobs:
 
       - name: Run type-check
         run: uv run ty check
+
+      - name: Run format check
+        run: uv run ruff format --check
