@@ -3,6 +3,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from html import unescape
 from typing import Any, Literal
 
 import yaml
@@ -21,6 +22,10 @@ _HIDDEN = re.compile(r"^\s*(\$!)", re.MULTILINE)
 _BANG = re.compile(r"(?<!\\)\$!")
 _ATX_HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
 _SETEXT_UNDERLINE = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+# A block that is just `<h1>...</h1>` (any level) is a heading too.
+HTML_HEADING = re.compile(
+    r"<h([1-6])(?:\s[^>]*)?>(.*?)</h\1\s*>", re.IGNORECASE | re.DOTALL
+)
 
 # Matched from the character after the sigil; the match may be a prefix of the text.
 _GRAMMAR = Grammar(
@@ -123,7 +128,7 @@ class Recipe:
     ingredients: dict[str, Ingredient] = field(default_factory=dict)
     cookware: dict[str, Cookware] = field(default_factory=dict)
     warnings: list[KaboaWarning] = field(default_factory=list)
-    # From the front matter or the first level 1 heading.
+    # The first level 1 heading, else the front matter `title`.
     title: str | None = None
 
 
@@ -423,6 +428,10 @@ def _classify(step: Step) -> None:
     elif len(lines) == 2 and (setext := _SETEXT_UNDERLINE.match(lines[1])):
         level = 1 if setext.group(1).startswith("=") else 2
         step.kind, step.heading = "heading", Heading(level, lines[0].strip())
+    elif html := HTML_HEADING.fullmatch("\n".join(lines).strip()):
+        plain = unescape(re.sub(r"<[^>]*>", "", html.group(2)))
+        step.kind = "heading"
+        step.heading = Heading(int(html.group(1)), " ".join(plain.split()))
 
 
 def _unused_declarations(
@@ -533,24 +542,23 @@ def parse(source: str, path: str | None = None) -> Recipe:
         source, path, steps, ingredients, cookware
     ) + _similar_units(source, path, steps)
 
-    heading = next((s for s in steps if s.heading and s.heading.level == 1), None)
-    declared_title = metadata.get("title")
-    if declared_title is not None and heading is not None:
-        first_line = heading.text.split("\n", 1)[0]
+    headings = [(s, s.heading) for s in steps if s.heading and s.heading.level == 1]
+    for extra, _ in headings[1:]:
+        first_line = extra.text.split("\n", 1)[0]
         warnings.append(
             KaboaWarning(
-                "the recipe title is set twice",
+                "there is more than one level 1 heading",
                 source,
-                (heading.start, heading.start + len(first_line)),
-                "ignored: the front matter already sets `title`",
+                (extra.start, extra.start + len(first_line)),
+                "only the first level 1 heading is the recipe title",
                 path=path,
-                help="remove this heading or the `title` field",
+                help="use a level 2 heading for sections",
             )
         )
-    if declared_title is not None:
-        title = str(declared_title)
-    else:
-        title = heading.heading.text if heading and heading.heading else None
+    declared_title = metadata.get("title")
+    title = (headings[0][1].text if headings else "") or (
+        str(declared_title) if declared_title is not None else None
+    )
     return Recipe(
         metadata,
         steps,

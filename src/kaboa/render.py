@@ -7,7 +7,14 @@ import comrak
 
 from kaboa.amounts import format_amount, total
 from kaboa.config import Config, MarkdownConfig
-from kaboa.parser import CookwareUsage, IngredientUsage, Recipe, Step, name_key
+from kaboa.parser import (
+    HTML_HEADING,
+    CookwareUsage,
+    IngredientUsage,
+    Recipe,
+    Step,
+    name_key,
+)
 
 
 @dataclass(frozen=True)
@@ -89,9 +96,9 @@ def _label(key: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def _header(recipe: Recipe) -> str:
+def _header(recipe: Recipe, title: str | None) -> str:
     metadata = recipe.metadata
-    parts = [f"# {recipe.title}"] if recipe.title else []
+    parts = [title] if title else []
     parts += [
         _format_value(metadata[key]) for key in _DESCRIPTION_KEYS if key in metadata
     ]
@@ -164,6 +171,20 @@ def _numbered(number: int, text: str) -> str:
     return prefix + ("\n" + " " * len(prefix)).join(text.split("\n"))
 
 
+def _heading(step: Step, style: Style) -> str:
+    """A heading block as Markdown, always written with `#`."""
+    text = _transpile(step, style)
+    assert step.heading is not None
+    if html_heading := HTML_HEADING.fullmatch(text):
+        inner = " ".join(html_heading.group(2).split())
+    elif "\n" in text:
+        # Setext: the text, then an underline.
+        inner = text.split("\n", 1)[0].strip()
+    else:
+        return text
+    return f"{'#' * step.heading.level} {inner}"
+
+
 @dataclass(frozen=True)
 class Section:
     name: str
@@ -177,8 +198,19 @@ def _sections(recipe: Recipe, style: Style, config: Config) -> list[Section]:
         if step.kind == "step":
             numbers[index] = len(numbers) + 1
 
+    title_block = next(
+        (i for i, s in enumerate(recipe.steps) if s.heading and s.heading.level == 1),
+        None,
+    )
+    title = None
+    title_step = recipe.steps[title_block] if title_block is not None else None
+    if title_step and title_step.heading and title_step.heading.text:
+        title = _heading(title_step, style)
+    elif recipe.title:
+        title = f"# {recipe.title}"
+
     sections = [
-        Section("header", _header(recipe)),
+        Section("header", _header(recipe, title)),
         Section("metadata", _metadata(recipe)),
     ]
 
@@ -214,21 +246,17 @@ def _sections(recipe: Recipe, style: Style, config: Config) -> list[Section]:
         table = _table([labels.cookware, labels.used_in], cookware_rows)
         sections.append(Section("cookware-list", f"## {labels.cookware}\n\n{table}"))
 
-    title_block = next(
-        (i for i, s in enumerate(recipe.steps) if s.heading and s.heading.level == 1),
-        None,
-    )
     blocks = []
     starts_with_heading = False
     for index, step in enumerate(recipe.steps):
         if step.kind == "declaration" or index == title_block:
             continue
-        text = _transpile(step, style)
         if not blocks:
             starts_with_heading = step.kind == "heading"
-        blocks.append(
-            text if step.kind == "heading" else _numbered(numbers[index], text)
-        )
+        if step.kind == "heading":
+            blocks.append(_heading(step, style))
+        else:
+            blocks.append(_numbered(numbers[index], _transpile(step, style)))
     if blocks:
         # The recipe's own headings already introduce the steps.
         if not starts_with_heading:

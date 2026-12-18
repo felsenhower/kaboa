@@ -180,6 +180,8 @@ def test_markdown_escapes_pipes_in_table_cells():
         ("---\ntitle: Pasta\n---\n\nBoil @water.", "Pasta"),
         ("# Pasta\n\nBoil @water.", "Pasta"),
         ("Pasta\n=====\n\nBoil @water.", "Pasta"),
+        ("<h1>Pasta</h1>\n\nBoil @water.", "Pasta"),
+        ("<H1 class='x'>\n  Pasta\n</H1>\n\nBoil @water.", "Pasta"),
     ],
 )
 def test_title_is_shown_once(source, title):
@@ -196,13 +198,69 @@ def test_no_title():
     assert not render_markdown(parse("Boil @water.")).startswith("#  ")
 
 
-def test_warning_when_title_is_set_twice():
+def test_the_heading_wins_over_the_front_matter_title_without_a_warning():
     recipe = parse("---\ntitle: Pasta\n---\n\n# Spaghetti\n\nBoil @water.")
+    assert recipe.metadata["title"] == "Pasta"
+    assert recipe.title == "Spaghetti"
+    assert recipe.warnings == []
+    markdown = render_markdown(recipe)
+    assert markdown.startswith("# Spaghetti\n")
+    assert "Pasta" not in markdown
+    assert "<title>Spaghetti</title>" in render_html(recipe)
+
+
+def test_an_empty_heading_falls_back_to_the_front_matter_title():
+    recipe = parse("---\ntitle: Pasta\n---\n\n#\n\nBoil @water.")
     assert recipe.title == "Pasta"
-    (warning,) = recipe.warnings
-    assert warning.message == "the recipe title is set twice"
-    assert warning.source[slice(*warning.span)] == "# Spaghetti"
-    assert "Spaghetti" not in render_markdown(recipe)
+    assert render_markdown(recipe).startswith("# Pasta\n")
+
+
+def test_more_than_one_level_one_heading_is_a_warning():
+    recipe = parse("# One\n\nA @a.\n\n# Two\n\nB @b.\n\n<h1>Three</h1>")
+    assert recipe.title == "One"
+    assert [(w.message, w.source[slice(*w.span)]) for w in recipe.warnings] == [
+        ("there is more than one level 1 heading", "# Two"),
+        ("there is more than one level 1 heading", "<h1>Three</h1>"),
+    ]
+    markdown = render_markdown(recipe)
+    assert markdown.startswith("# One\n")
+    assert "# Two\n\n2. B **b**." in markdown
+    assert "# Three" in markdown
+
+
+def test_html_headings_are_written_with_hashes_and_keep_elements():
+    markdown = render_markdown(parse("<h2>Cook the <em>@eggs</em></h2>\n\nBoil @eggs."))
+    assert "## Cook the <em>**eggs**</em>\n\n1. Boil **eggs**." in markdown
+    assert "<h2>" not in markdown
+
+
+def test_the_warning_for_extra_headings_renders():
+    (warning,) = parse("# One\n\nA.\n\n# Two", "r.kaboa").warnings
+    assert warning.render() == (
+        "warning: there is more than one level 1 heading\n"
+        " --> r.kaboa:5:1\n"
+        "  |\n"
+        "5 | # Two\n"
+        "  | ^^^^^ only the first level 1 heading is the recipe title\n"
+        "  |\n"
+        "  = help: use a level 2 heading for sections"
+    )
+
+
+@pytest.mark.parametrize(
+    ("block", "kind", "heading"),
+    [
+        ("<h1>Title</h1>", "heading", Heading(1, "Title")),
+        ("<h3 id='a'>A &amp; <b>B</b></h3>", "heading", Heading(3, "A & B")),
+        ("<h2>\n Multi\n line\n</h2>", "heading", Heading(2, "Multi line")),
+        ("<h1>Title</h1> and text", "step", None),
+        ("<h7>No</h7>", "step", None),
+        ("<h1>Open", "step", None),
+    ],
+)
+def test_html_heading_kinds(block, kind, heading):
+    (step,) = parse(block).steps
+    assert (step.kind, step.heading) == (kind, heading)
 
 
 def test_only_the_first_level_one_heading_is_the_title():
