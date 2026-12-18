@@ -233,6 +233,13 @@ def render_markdown(recipe: Recipe, *, config: Config | None = None) -> str:
     return "\n\n".join(section.markdown for section in sections) + "\n"
 
 
+def render_markdown_with_spans(recipe: Recipe, *, config: Config | None = None) -> str:
+    """Markdown whose Kaboa elements are inline HTML spans, for renderers that style them."""
+    config = config or Config()
+    sections = _sections(recipe, _html_style(config.labels.approximate), config)
+    return "\n\n".join(section.markdown for section in sections) + "\n"
+
+
 _CSS = """\
 body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
 table { border-collapse: collapse; margin: 1rem 0; }

@@ -23,10 +23,17 @@ def _load(path: Path) -> Recipe:
     return recipe
 
 
-def _show(path: Path) -> None:
-    data = asdict(_load(path))
-    del data["warnings"]
-    print(json.dumps(data, indent=2, ensure_ascii=False, default=str))
+def _show(path: Path, output: str, config_path: Path | None) -> None:
+    recipe = _load(path)
+    if output == "json":
+        data = asdict(recipe)
+        del data["warnings"]
+        print(json.dumps(data, indent=2, ensure_ascii=False, default=str))
+    else:
+        # Imported here so the other operations don't pay for rich.
+        from kaboa.terminal import print_recipe
+
+        print_recipe(recipe, config=_config(path, config_path))
 
 
 def _check(path: Path) -> None:
@@ -59,22 +66,35 @@ def _lsp() -> None:
     start()
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="kaboa")
-    operations = parser.add_subparsers(dest="operation", required=True, metavar="operation")
-    show = operations.add_parser("show", help="print the parsed recipe as JSON")
-    show.add_argument("file", type=Path)
-    compile_ = operations.add_parser("compile", help="transpile a recipe to Markdown or HTML")
-    compile_.add_argument("file", type=Path)
-    compile_.add_argument(
-        "-t", "--target", choices=["markdown", "html"], default="markdown"
-    )
-    compile_.add_argument(
+def _add_config_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
         "-c",
         "--config",
         type=Path,
         help="configuration file (default: the nearest kaboa.yaml above the recipe)",
     )
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="kaboa")
+    operations = parser.add_subparsers(dest="operation", required=True, metavar="operation")
+    show = operations.add_parser("show", help="print the parsed recipe")
+    show.add_argument("file", type=Path)
+    output = show.add_mutually_exclusive_group()
+    output.add_argument(
+        "--pretty", dest="output", action="store_const", const="pretty", help="colored terminal view (default)"
+    )
+    output.add_argument(
+        "--json", dest="output", action="store_const", const="json", help="the parsed recipe as JSON"
+    )
+    show.set_defaults(output="pretty")
+    _add_config_option(show)
+    compile_ = operations.add_parser("compile", help="transpile a recipe to Markdown or HTML")
+    compile_.add_argument("file", type=Path)
+    compile_.add_argument(
+        "-t", "--target", choices=["markdown", "html"], default="markdown"
+    )
+    _add_config_option(compile_)
     check = operations.add_parser("check", help="check the syntax of a recipe")
     check.add_argument("file", type=Path)
     operations.add_parser("lsp", help="start the language server")
@@ -85,7 +105,7 @@ def main() -> None:
     args = _build_parser().parse_args()
     match args.operation:
         case "show":
-            _show(args.file)
+            _show(args.file, args.output, args.config)
         case "check":
             _check(args.file)
         case "compile":

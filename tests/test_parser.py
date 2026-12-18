@@ -502,7 +502,7 @@ def test_warning_render():
 def test_cli_prints_warnings_to_stderr_but_not_into_the_json(tmp_path, monkeypatch, capsys):
     path = tmp_path / "r.kaboa"
     path.write_text("$! @cheese\n\nAdd salt.")
-    monkeypatch.setattr(sys, "argv", ["kaboa", "show", str(path)])
+    monkeypatch.setattr(sys, "argv", ["kaboa", "show", "--json", str(path)])
     kaboa.main()
     captured = capsys.readouterr()
     assert "warning: ingredient `cheese` is declared in a hidden block" in captured.err
