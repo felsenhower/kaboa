@@ -1,4 +1,5 @@
 import html
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -172,7 +173,10 @@ def _numbered(number: int, text: str) -> str:
 
 
 def _heading(step: Step, style: Style) -> str:
-    """A heading block as Markdown, always written with `#`."""
+    """A heading block as Markdown, written with `#`.
+
+    Levels 2 to 6 move one level down, since the generated sections use level 2.
+    """
     text = _transpile(step, style)
     assert step.heading is not None
     if html_heading := HTML_HEADING.fullmatch(text):
@@ -181,8 +185,11 @@ def _heading(step: Step, style: Style) -> str:
         # Setext: the text, then an underline.
         inner = text.split("\n", 1)[0].strip()
     else:
-        return text
-    return f"{'#' * step.heading.level} {inner}"
+        inner = re.sub(r"^ {0,3}#{1,6}[ \t]*", "", text)
+        inner = re.sub(r"(?:^|[ \t]+)#+$", "", inner).strip()
+    level = step.heading.level
+    level = min(level + 1, 6) if level >= 2 else level
+    return f"{'#' * level} {inner}".rstrip()
 
 
 @dataclass(frozen=True)
@@ -247,20 +254,15 @@ def _sections(recipe: Recipe, style: Style, config: Config) -> list[Section]:
         sections.append(Section("cookware-list", f"## {labels.cookware}\n\n{table}"))
 
     blocks = []
-    starts_with_heading = False
     for index, step in enumerate(recipe.steps):
         if step.kind == "declaration" or index == title_block:
             continue
-        if not blocks:
-            starts_with_heading = step.kind == "heading"
         if step.kind == "heading":
             blocks.append(_heading(step, style))
         else:
             blocks.append(_numbered(numbers[index], _transpile(step, style)))
     if blocks:
-        # The recipe's own headings already introduce the steps.
-        if not starts_with_heading:
-            blocks.insert(0, f"## {labels.steps}")
+        blocks.insert(0, f"## {labels.steps}")
         sections.append(Section("steps", "\n\n".join(blocks)))
     return [section for section in sections if section.markdown]
 

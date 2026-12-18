@@ -138,21 +138,58 @@ A *warm* drink.
 | --- | --- |
 | *small pot* | 1 |
 
-## Preparation
+## Steps
+
+### Preparation
 
 1. Pour the **milk** into a *small pot*.
    Break **dark chocolate** into pieces.
 
-## Cooking
+### Cooking
 
 2. Stir in **cocoa powder** and the **dark chocolate**.
 """
     )
 
 
-def test_markdown_adds_a_steps_heading_unless_the_recipe_has_its_own():
+def test_markdown_always_has_a_steps_heading_that_the_recipes_headings_nest_under():
     assert render_markdown(parse("Mix @a.")).endswith("## Steps\n\n1. Mix **a**.\n")
-    assert "## Steps" not in render_markdown(parse("## Prep\n\nMix @a."))
+    markdown = render_markdown(parse("## Prep\n\nMix @a."))
+    assert markdown.endswith("## Steps\n\n### Prep\n\n1. Mix **a**.\n")
+
+
+@pytest.mark.parametrize(
+    ("heading", "expected"),
+    [
+        ("## Two", "### Two"),
+        ("### Three ###", "#### Three"),
+        ("#### Four", "##### Four"),
+        ("##### Five", "###### Five"),
+        ("###### Six", "###### Six"),
+        ("Setext two\n----------", "### Setext two"),
+        ("<h2>Html two</h2>", "### Html two"),
+        ("<h6>Html six</h6>", "###### Html six"),
+        ("##", "###"),
+        ("## Cook the @eggs", "### Cook the **eggs**"),
+    ],
+)
+def test_headings_below_the_title_move_one_level_down(heading, expected):
+    markdown = render_markdown(parse(f"# Title\n\n{heading}\n\nStir."))
+    assert markdown.startswith("# Title\n")
+    assert f"## Steps\n\n{expected}\n\n1. Stir." in markdown
+
+
+def test_the_title_and_extra_level_one_headings_keep_their_level():
+    markdown = render_markdown(parse("# One\n\nA.\n\n# Two\n\nB."))
+    assert markdown.startswith("# One\n")
+    assert "\n\n# Two\n\n" in markdown
+
+
+def test_html_headings_below_the_title_are_shifted_too():
+    html = render_html(parse("# Title\n\n## Prep\n\nStir."))
+    assert "<h1>Title</h1>" in html
+    assert "<h2>Steps</h2>" in html
+    assert "<h3>Prep</h3>" in html
 
 
 def test_markdown_has_no_empty_sections():
@@ -230,7 +267,7 @@ def test_more_than_one_level_one_heading_is_a_warning():
 
 def test_html_headings_are_written_with_hashes_and_keep_elements():
     markdown = render_markdown(parse("<h2>Cook the <em>@eggs</em></h2>\n\nBoil @eggs."))
-    assert "## Cook the <em>**eggs**</em>\n\n1. Boil **eggs**." in markdown
+    assert "### Cook the <em>**eggs**</em>\n\n1. Boil **eggs**." in markdown
     assert "<h2>" not in markdown
 
 
