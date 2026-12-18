@@ -43,6 +43,8 @@ def _span(css_class: str, attributes: dict[str, str], content: str) -> str:
 def _html_style(approximate: str) -> Style:
     def ingredient(usage: IngredientUsage, key: str) -> str:
         attributes = {"data-ingredient": key}
+        if usage.produced:
+            attributes["data-produced"] = "true"
         if usage.amount is not None:
             if usage.amount.is_part:
                 attributes["data-part"] = "true"
@@ -157,6 +159,8 @@ def _transpile(step: Step, style: Style) -> str:
         while start > 0 and text[start - 1] in " \t":
             start -= 1
         edits.append((start, end + 1 if text[end : end + 1] == "\n" else end, ""))
+    if step.arrow:
+        edits.append((*step.arrow, "\u2192"))
 
     pieces = []
     position = 0
@@ -221,22 +225,31 @@ def _sections(recipe: Recipe, style: Style, config: Config) -> list[Section]:
         Section("metadata", _metadata(recipe)),
     ]
 
-    if recipe.ingredients:
-        rows = []
-        for key, ingredient in recipe.ingredients.items():
-            shown = IngredientUsage(ingredient.name, (0, 0))
-            amounts = [u.usage.amount for u in ingredient.usages if u.usage.amount]
-            shown_total = " + ".join(
-                format_amount(amount, approximate=labels.approximate)
-                for amount in total(amounts)
-            )
-            rows.append(
-                [
-                    style.ingredient(shown, key),
-                    shown_total,
-                    _step_numbers(ingredient.usages, numbers),
-                ]
-            )
+    rows = []
+    for key, ingredient in recipe.ingredients.items():
+        # Intermediate results are made along the way, not bought.
+        if ingredient.is_intermediate:
+            continue
+        shown = IngredientUsage(ingredient.name, (0, 0))
+        amounts = [
+            u.usage.amount
+            for u in ingredient.usages
+            if u.usage.amount and not u.usage.produced
+        ]
+        shown_total = " + ".join(
+            format_amount(amount, approximate=labels.approximate)
+            for amount in total(amounts)
+        )
+        rows.append(
+            [
+                style.ingredient(shown, key),
+                shown_total,
+                _step_numbers(
+                    [u for u in ingredient.usages if not u.usage.produced], numbers
+                ),
+            ]
+        )
+    if rows:
         table = _table([labels.ingredient, labels.amount, labels.used_in], rows)
         sections.append(
             Section("ingredients-list", f"## {labels.ingredients}\n\n{table}")

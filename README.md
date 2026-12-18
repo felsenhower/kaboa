@@ -30,7 +30,8 @@ Test the extension: Open repo in VS Code and select Run -> Start Debugging.
 
 ---
 
+Ideas:
+- Add commonmark as an output format or add a `--normalize` or `--commonmark` option or so when compiling to the markdown format.
+
 TODO:
 
-- Add warnings:
-    - Multiple h1 headings detected

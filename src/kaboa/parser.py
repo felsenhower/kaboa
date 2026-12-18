@@ -2,7 +2,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from html import unescape
 from typing import Any, Literal
 
@@ -20,6 +20,8 @@ _STEP_SEPARATOR = re.compile(r"\n\s*\n")
 _START = re.compile(r"(?<![\w&\\])[@#](?=[^\W\d]|\{)")
 _HIDDEN = re.compile(r"^\s*(\$!)", re.MULTILINE)
 _BANG = re.compile(r"(?<!\\)\$!")
+# Not `-->` (HTML comments) and not escaped.
+_ARROW = re.compile(r"(?<![-\\])->")
 _ATX_HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
 _SETEXT_UNDERLINE = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
 # A block that is just `<h1>...</h1>` (any level) is a heading too.
@@ -56,6 +58,8 @@ class IngredientUsage:
     # Offsets into `Step.text`, sigil included.
     used_at: Span
     amount: Amount | None = None
+    # Declared as an intermediate result by `->`.
+    produced: bool = False
 
 
 @dataclass(frozen=True)
@@ -79,6 +83,8 @@ class Step:
     cookware: list[CookwareUsage] = field(default_factory=list)
     # Spans into `text` from a `$!` to the end of its line; not to be rendered.
     hidden: list[Span] = field(default_factory=list)
+    # The span of the `->` that declares intermediate results.
+    arrow: Span | None = None
     # Only `step` blocks are cooking steps; the others are structure.
     kind: Literal["step", "heading", "declaration"] = "step"
     heading: Heading | None = None
@@ -105,6 +111,11 @@ class Ingredient:
     def declared_at(self) -> StepUsage[IngredientUsage]:
         """The first usage is the declaration."""
         return self.usages[0]
+
+    @property
+    def is_intermediate(self) -> bool:
+        """Declared by a `->`, so it is made along the way and not bought."""
+        return self.declared_at.usage.produced
 
 
 @dataclass
@@ -407,8 +418,62 @@ def _parse_step(source: str, start: int, end: int, path: str | None) -> Step:
         else:
             step.cookware.append(CookwareUsage(name, used_at))
         pos = used_at[1]
+    _apply_arrow(source, start, step, path)
     _classify(step)
     return step
+
+
+def _apply_arrow(source: str, offset: int, step: Step, path: str | None) -> None:
+    """Find the `->` of a step and mark the ingredients after it as produced."""
+    text = step.text
+    masked = list(text)
+    elements = [u.used_at for u in step.ingredients] + [
+        u.used_at for u in step.cookware
+    ]
+    for begin, end in [*step.hidden, *elements]:
+        masked[begin:end] = " " * (end - begin)
+    masked_text = "".join(masked)
+    arrow = _ARROW.search(masked_text)
+    if arrow is None:
+        return
+
+    def error(message: str, span: Span, label: str) -> KaboaSyntaxError:
+        return KaboaSyntaxError(
+            message,
+            source,
+            (offset + span[0], offset + span[1]),
+            label,
+            path=path,
+            help="write `\\->` for a literal arrow",
+        )
+
+    after = arrow.end()
+    if stray := re.search(r"\S+", masked_text[after:]):
+        span = (after + stray.start(), after + stray.end())
+        raise error(
+            "unexpected text after `->`", span, "only ingredients may follow `->`"
+        )
+    for cookware in step.cookware:
+        if cookware.used_at[0] >= after and not step.is_hidden(cookware.used_at):
+            raise error(
+                "unexpected cookware after `->`",
+                cookware.used_at,
+                "only ingredients may follow `->`",
+            )
+    results = [
+        index
+        for index, usage in enumerate(step.ingredients)
+        if usage.used_at[0] >= after and not step.is_hidden(usage.used_at)
+    ]
+    if not results:
+        raise error(
+            "missing result after `->`",
+            arrow.span(),
+            "expected an ingredient after this arrow",
+        )
+    for index in results:
+        step.ingredients[index] = replace(step.ingredients[index], produced=True)
+    step.arrow = arrow.span()
 
 
 def _classify(step: Step) -> None:
@@ -467,6 +532,37 @@ def _unused_declarations(
             warnings.append(
                 warn("cookware", item.name, declared.step, declared.usage.used_at)
             )
+    return warnings
+
+
+def _unused_results(
+    source: str,
+    path: str | None,
+    steps: list[Step],
+    ingredients: dict[str, Ingredient],
+) -> list[KaboaWarning]:
+    warnings = []
+    for ingredient in ingredients.values():
+        produced = [u for u in ingredient.usages if u.usage.produced]
+        used = any(
+            not u.usage.produced and not steps[u.step].is_hidden(u.usage.used_at)
+            for u in ingredient.usages
+        )
+        if not produced or used:
+            continue
+        first = produced[0]
+        start = steps[first.step].start
+        used_at = first.usage.used_at
+        warnings.append(
+            KaboaWarning(
+                f"intermediate result `{ingredient.name}` is never used",
+                source,
+                (start + used_at[0], start + used_at[1]),
+                "produced here but not used in any step",
+                path=path,
+                help="use it in a step, or remove it after the `->`",
+            )
+        )
     return warnings
 
 
@@ -538,9 +634,11 @@ def parse(source: str, path: str | None = None) -> Recipe:
                 name_key(cookware_usage.name), Cookware(cookware_usage.name, [])
             )
             item.usages.append(StepUsage(index, cookware_usage))
-    warnings = _unused_declarations(
-        source, path, steps, ingredients, cookware
-    ) + _similar_units(source, path, steps)
+    warnings = (
+        _unused_declarations(source, path, steps, ingredients, cookware)
+        + _unused_results(source, path, steps, ingredients)
+        + _similar_units(source, path, steps)
+    )
 
     headings = [(s, s.heading) for s in steps if s.heading and s.heading.level == 1]
     for extra, _ in headings[1:]:

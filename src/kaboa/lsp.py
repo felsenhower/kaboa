@@ -89,6 +89,9 @@ def semantic_tokens(source: str) -> list[int]:
             spans.append((step.start + start, step.start + end, _COOKWARE, modifiers))
         for start, _ in step.hidden:
             spans.append((step.start + start, step.start + start + 2, _KEYWORD, 0))
+        if step.arrow:
+            start, end = step.arrow
+            spans.append((step.start + start, step.start + end, _KEYWORD, 0))
     spans.sort()
 
     data: list[int] = []

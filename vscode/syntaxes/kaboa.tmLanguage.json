@@ -7,12 +7,17 @@
     "L:text.html.markdown.kaboa -markup.fenced_code -markup.inline.raw -meta.embedded -comment": {
       "patterns": [
         { "include": "#declaration" },
+        { "include": "#arrow" },
         { "include": "#ingredient" },
         { "include": "#cookware" }
       ]
     }
   },
   "repository": {
+    "arrow": {
+      "match": "(?<![-\\\\])->",
+      "name": "keyword.control.arrow.kaboa"
+    },
     "escape": {
       "match": "\\\\.",
       "name": "constant.character.escape.kaboa"
