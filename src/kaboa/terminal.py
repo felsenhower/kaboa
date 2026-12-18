@@ -1,6 +1,9 @@
+import typing
+from typing import ClassVar
+
 from markdown_it.token import Token
-from rich.console import Console
-from rich.markdown import Markdown
+from rich.console import Console, JustifyMethod
+from rich.markdown import Heading, Markdown
 from rich.theme import Theme
 
 from kaboa.config import Config
@@ -46,7 +49,15 @@ def _retag(tokens: list[Token]) -> None:
                 child.type, child.tag, child.nesting = f"{name}_close", name, -1
 
 
+class _Heading(Heading):
+    # Rich centers level 1 headings.
+    LEVEL_ALIGN: ClassVar[dict[str, JustifyMethod]] = {
+        f"h{level}": "left" for level in range(1, 7)
+    }
+
+
 class _Markdown(Markdown):
+    elements: typing.ClassVar = {**Markdown.elements, "heading_open": _Heading}
     # Rich styles inline tokens with these tags as `markdown.<tag>`.
     inlines = Markdown.inlines | set(_CLASSES)
 

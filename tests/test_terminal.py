@@ -99,6 +99,15 @@ def render(recipe, **options):
     return buffer.getvalue()
 
 
+def test_headings_are_left_justified():
+    buffer = io.StringIO()
+    plain = Console(width=80, file=buffer, theme=THEME, color_system=None)
+    print_recipe(parse(RECIPE + "\n## Notes\n\nStir."), console=plain)
+    lines = buffer.getvalue().splitlines()
+    for heading in ["Hot Chocolate", "Ingredients", "Cookware", "Steps", "Notes"]:
+        assert any(line.startswith(heading) for line in lines), heading
+
+
 def test_pretty_output_has_all_sections_and_no_markup():
     buffer = io.StringIO()
     plain = Console(width=80, file=buffer, theme=THEME, color_system=None)
