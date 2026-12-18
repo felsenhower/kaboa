@@ -7,7 +7,7 @@
       "request": "launch",
       "args": [
         "--extensionDevelopmentPath=${workspaceFolder}/vscode",
-        "${workspaceFolder}/vscode/example.kaboa"
+        "${workspaceFolder}/vscode/example.kb"
       ]
     }
   ]
