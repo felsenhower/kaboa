@@ -14,6 +14,9 @@ check:
     uv run ty check
     uv run ruff format --check
 
+format:
+    uv run ruff format
+
 # Bump version to NEW_VERSION
 bump-version NEW_VERSION:
     @echo Bumping from version {{VERSION}} to {{NEW_VERSION}}
