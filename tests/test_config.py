@@ -1,4 +1,3 @@
-
 import pytest
 
 import kaboa
@@ -60,9 +59,13 @@ def test_defaults_for_empty_files(tmp_path):
 def test_full_config(tmp_path):
     config = load_config(write(tmp_path, FULL))
     assert config == Config(
-        labels=Labels("Zutaten", "Kochgeschirr", "Schritte", "Zutat", "Menge", "Schritt", "etwa"),
+        labels=Labels(
+            "Zutaten", "Kochgeschirr", "Schritte", "Zutat", "Menge", "Schritt", "etwa"
+        ),
         markdown=MarkdownConfig("__{name}__", "_{name}_"),
-        html=HtmlConfig("#aa0000", "rgb(0 0 200)", "body {\n  background: #fffaf0;\n}\n"),
+        html=HtmlConfig(
+            "#aa0000", "rgb(0 0 200)", "body {\n  background: #fffaf0;\n}\n"
+        ),
     )
 
 
@@ -143,7 +146,9 @@ def test_markdown_uses_templates_and_labels(tmp_path):
 def test_html_uses_colors_css_and_labels(tmp_path):
     config = load_config(write(tmp_path, FULL))
     html = render_html(parse(RECIPE), config=config)
-    assert ":root { --kaboa-ingredient: #aa0000; --kaboa-cookware: rgb(0 0 200); }" in html
+    assert (
+        ":root { --kaboa-ingredient: #aa0000; --kaboa-cookware: rgb(0 0 200); }" in html
+    )
     assert "background: #fffaf0;" in html
     assert html.index("--kaboa-ingredient: #aa0000") < html.index(".kaboa-ingredient {")
     assert html.index(".kaboa-cookware {") < html.index("background: #fffaf0;")

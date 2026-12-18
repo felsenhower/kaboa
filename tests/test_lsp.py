@@ -91,7 +91,7 @@ def _send(process, message):
 
 def _receive(process):
     length = 0
-    while (line := process.stdout.readline().strip()):
+    while line := process.stdout.readline().strip():
         name, _, value = line.partition(b":")
         if name.lower() == b"content-length":
             length = int(value)
@@ -113,24 +113,66 @@ def test_server_over_stdio():
     try:
         assert process.stdin is not None
         assert process.stdout is not None
-        _send(process, {"id": 1, "method": "initialize", "params": {"processId": None, "rootUri": None, "capabilities": {}}})
+        _send(
+            process,
+            {
+                "id": 1,
+                "method": "initialize",
+                "params": {"processId": None, "rootUri": None, "capabilities": {}},
+            },
+        )
         response = _receive_until(process, lambda m: m.get("id") == 1)
         provider = response["result"]["capabilities"]["semanticTokensProvider"]
         assert provider["legend"]["tokenTypes"] == ["variable", "class", "keyword"]
         _send(process, {"method": "initialized", "params": {}})
 
         uri = "file:///tmp/test.kaboa"
-        _send(process, {"method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "languageId": "kaboa", "version": 1, "text": "Add @{oops"}}})
-        published = _receive_until(process, lambda m: m.get("method") == "textDocument/publishDiagnostics")
+        _send(
+            process,
+            {
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {
+                        "uri": uri,
+                        "languageId": "kaboa",
+                        "version": 1,
+                        "text": "Add @{oops",
+                    }
+                },
+            },
+        )
+        published = _receive_until(
+            process, lambda m: m.get("method") == "textDocument/publishDiagnostics"
+        )
         assert len(published["params"]["diagnostics"]) == 1
 
-        _send(process, {"method": "textDocument/didChange", "params": {"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": "Add @salt."}]}})
-        published = _receive_until(process, lambda m: m.get("method") == "textDocument/publishDiagnostics")
+        _send(
+            process,
+            {
+                "method": "textDocument/didChange",
+                "params": {
+                    "textDocument": {"uri": uri, "version": 2},
+                    "contentChanges": [{"text": "Add @salt."}],
+                },
+            },
+        )
+        published = _receive_until(
+            process, lambda m: m.get("method") == "textDocument/publishDiagnostics"
+        )
         assert published["params"]["diagnostics"] == []
 
-        _send(process, {"id": 2, "method": "textDocument/semanticTokens/full", "params": {"textDocument": {"uri": uri}}})
+        _send(
+            process,
+            {
+                "id": 2,
+                "method": "textDocument/semanticTokens/full",
+                "params": {"textDocument": {"uri": uri}},
+            },
+        )
         response = _receive_until(process, lambda m: m.get("id") == 2)
-        assert decode(response["result"]["data"]) == [(0, 4, 5, INGREDIENT, DECLARATION)]
+        assert decode(response["result"]["data"]) == [
+            (0, 4, 5, INGREDIENT, DECLARATION)
+        ]
 
         _send(process, {"id": 3, "method": "shutdown", "params": None})
         _receive_until(process, lambda m: m.get("id") == 3)

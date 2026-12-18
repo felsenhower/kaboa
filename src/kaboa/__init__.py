@@ -63,6 +63,7 @@ def _compile(path: Path, target: str, config_path: Path | None) -> None:
 
 def _lsp() -> None:
     from kaboa.lsp import start
+
     start()
 
 
@@ -77,19 +78,31 @@ def _add_config_option(parser: argparse.ArgumentParser) -> None:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="kaboa")
-    operations = parser.add_subparsers(dest="operation", required=True, metavar="operation")
+    operations = parser.add_subparsers(
+        dest="operation", required=True, metavar="operation"
+    )
     show = operations.add_parser("show", help="print the parsed recipe")
     show.add_argument("file", type=Path)
     output = show.add_mutually_exclusive_group()
     output.add_argument(
-        "--pretty", dest="output", action="store_const", const="pretty", help="colored terminal view (default)"
+        "--pretty",
+        dest="output",
+        action="store_const",
+        const="pretty",
+        help="colored terminal view (default)",
     )
     output.add_argument(
-        "--json", dest="output", action="store_const", const="json", help="the parsed recipe as JSON"
+        "--json",
+        dest="output",
+        action="store_const",
+        const="json",
+        help="the parsed recipe as JSON",
     )
     show.set_defaults(output="pretty")
     _add_config_option(show)
-    compile_ = operations.add_parser("compile", help="transpile a recipe to Markdown or HTML")
+    compile_ = operations.add_parser(
+        "compile", help="transpile a recipe to Markdown or HTML"
+    )
     compile_.add_argument("file", type=Path)
     compile_.add_argument(
         "-t", "--target", choices=["markdown", "html"], default="markdown"

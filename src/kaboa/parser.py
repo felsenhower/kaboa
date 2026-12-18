@@ -448,7 +448,9 @@ def _unused_declarations(
         if all(steps[u.step].is_hidden(u.usage.used_at) for u in ingredient.usages):
             declared = ingredient.declared_at
             warnings.append(
-                warn("ingredient", ingredient.name, declared.step, declared.usage.used_at)
+                warn(
+                    "ingredient", ingredient.name, declared.step, declared.usage.used_at
+                )
             )
     for item in cookware.values():
         if all(steps[u.step].is_hidden(u.usage.used_at) for u in item.usages):
@@ -480,7 +482,10 @@ def _similar_units(
             assert quantity.unit_at is not None
             # Units made only of punctuation, like `%`, have nothing left to compare.
             if key := _unit_key(quantity.unit):
-                span = (step.start + quantity.unit_at[0], step.start + quantity.unit_at[1])
+                span = (
+                    step.start + quantity.unit_at[0],
+                    step.start + quantity.unit_at[1],
+                )
                 spellings.setdefault(key, []).append((quantity.unit, span))
 
     warnings = []

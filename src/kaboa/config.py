@@ -104,7 +104,9 @@ class _Reader:
                 result[key] = getattr(self, f"_{entry}")(value_node)
         return result
 
-    def _unknown_key(self, node: Node, key: Any, schema: dict[str, Any]) -> KaboaSyntaxError:
+    def _unknown_key(
+        self, node: Node, key: Any, schema: dict[str, Any]
+    ) -> KaboaSyntaxError:
         known = ", ".join(f"`{name}`" for name in schema)
         guess = difflib.get_close_matches(str(key), schema, n=1)
         help = f"did you mean `{guess[0]}`?" if guess else f"expected one of {known}"
@@ -140,9 +142,7 @@ class _Reader:
     def _css(self, node: Node) -> str:
         text = self._string(node)
         if re.search(r"</style", text, re.IGNORECASE):
-            raise self.error(
-                "invalid css", node, "this would end the stylesheet early"
-            )
+            raise self.error("invalid css", node, "this would end the stylesheet early")
         return text
 
 

@@ -111,9 +111,7 @@ def _invalid(text: str, pos: int, lead: int) -> AmountError:
             help = "separate the unit from the number with `:`, as in `500:g`"
         elif not text[:pos].strip("~ \t\n"):
             help = f"wrap free text in braces, as in `{{{text[pos:]}}}`"
-    return AmountError(
-        "invalid amount", (lead + span[0], lead + span[1]), label, help
-    )
+    return AmountError("invalid amount", (lead + span[0], lead + span[1]), label, help)
 
 
 def parse_amount(text: str, *, is_part: bool, offset: int = 0) -> Amount:
@@ -159,7 +157,11 @@ def parse_amount(text: str, *, is_part: bool, offset: int = 0) -> Amount:
     unit = None
     unit_at = None
     if unit_node is not None:
-        unit = _unwrap(unit_node.text) if unit_node.text.startswith("{") else unit_node.text
+        unit = (
+            _unwrap(unit_node.text)
+            if unit_node.text.startswith("{")
+            else unit_node.text
+        )
         if not unit:
             raise AmountError(
                 "empty unit",
@@ -206,7 +208,9 @@ def total(amounts: Iterable[Amount]) -> list[Amount]:
                 assert isinstance(previous.value, Quantity)
                 summed = _add_values(previous.value.value, value)
                 sums[key] = Amount(
-                    Quantity(summed, unit), False, previous.approximate or amount.approximate
+                    Quantity(summed, unit),
+                    False,
+                    previous.approximate or amount.approximate,
                 )
     return list(sums.values())
 

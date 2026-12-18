@@ -229,13 +229,19 @@ def test_empty_declaration():
         ("@{x = 1/2}", Amount(Quantity(Fraction(1, 2)), False)),
         ("@{x = 1/2:cup}", Amount(Quantity(Fraction(1, 2), "cup"), False)),
         ("@{x = 3/2}", Amount(Quantity(Fraction(3, 2)), False)),
-        ("@{x = 1/4-1/2:cup}", Amount(Quantity(Range(Fraction(1, 4), Fraction(1, 2)), "cup"), False)),
+        (
+            "@{x = 1/4-1/2:cup}",
+            Amount(Quantity(Range(Fraction(1, 4), Fraction(1, 2)), "cup"), False),
+        ),
         ("@{x = 1/2-1}", Amount(Quantity(Range(Fraction(1, 2), D("1"))), False)),
         ("@{x = ~1/2}", Amount(Quantity(Fraction(1, 2)), False, True)),
         ("@{{strawberry puree} = 500:g}", Amount(Quantity(D("500"), "g"), False)),
         ("@{salt = 1:{heaped tbsp}}", Amount(Quantity(D("1"), "heaped tbsp"), False)),
         ("@{sugar = 1-2:tbsp}", Amount(Quantity(Range(D("1"), D("2")), "tbsp"), False)),
-        ("@{x = 1.5-2.5:{big spoons}}", Amount(Quantity(Range(D("1.5"), D("2.5")), "big spoons"), False)),
+        (
+            "@{x = 1.5-2.5:{big spoons}}",
+            Amount(Quantity(Range(D("1.5"), D("2.5")), "big spoons"), False),
+        ),
         ("@{x = 2-2}", Amount(Quantity(Range(D("2"), D("2"))), False)),
         ("@{water = ~1:cup}", Amount(Quantity(D("1"), "cup"), False, True)),
         ("@{x = ~ 1-2}", Amount(Quantity(Range(D("1"), D("2"))), False, True)),
@@ -315,7 +321,9 @@ def test_recipe_ingredients():
 
 
 def test_first_usage_is_the_declaration_even_when_hidden():
-    recipe = parse("$! @{cheese = 150:g}\n\nSprinkle @{cheese =- 50:g}.\n\nMelt @cheese.")
+    recipe = parse(
+        "$! @{cheese = 150:g}\n\nSprinkle @{cheese =- 50:g}.\n\nMelt @cheese."
+    )
     cheese = recipe.ingredients["cheese"]
     assert cheese.declared_at.step == 0
     assert [u.usage.amount for u in cheese.usages] == [
@@ -358,7 +366,9 @@ def test_escaped_dollar_bang_is_literal():
     assert step.hidden == []
 
 
-@pytest.mark.parametrize("source", ["Add salt $! @salt", "Costs 5$! @salt", "Stir.\nThen $! @a"])
+@pytest.mark.parametrize(
+    "source", ["Add salt $! @salt", "Costs 5$! @salt", "Stir.\nThen $! @a"]
+)
 def test_mid_line_dollar_bang_raises(source):
     with pytest.raises(KaboaSyntaxError) as info:
         parse(source)
@@ -496,10 +506,15 @@ def test_warning_render():
     )
     rendered = warning.render(color=True)
     assert "\x1b[33;1mwarning\x1b[0m" in rendered
-    assert "\x1b[33;1m^^^^^^^^^^^^^^^^^ only used in hidden declarations\x1b[0m" in rendered
+    assert (
+        "\x1b[33;1m^^^^^^^^^^^^^^^^^ only used in hidden declarations\x1b[0m"
+        in rendered
+    )
 
 
-def test_cli_prints_warnings_to_stderr_but_not_into_the_json(tmp_path, monkeypatch, capsys):
+def test_cli_prints_warnings_to_stderr_but_not_into_the_json(
+    tmp_path, monkeypatch, capsys
+):
     path = tmp_path / "r.kaboa"
     path.write_text("$! @cheese\n\nAdd salt.")
     monkeypatch.setattr(sys, "argv", ["kaboa", "show", "--json", str(path)])
@@ -555,7 +570,9 @@ def test_unit_warning_prefers_the_first_spelling_on_a_tie():
 
 
 def test_unit_warning_spans_steps_and_hidden_blocks():
-    warnings = parse("$! @{a = 1:g.}\n\nAdd @{b = 2:g} and @{c = 1-2:g}.\n\nAdd @a.").warnings
+    warnings = parse(
+        "$! @{a = 1:g.}\n\nAdd @{b = 2:g} and @{c = 1-2:g}.\n\nAdd @a."
+    ).warnings
     (warning,) = warnings
     assert warning.message == "unit `g.` is very similar to `g`"
     assert warning.source[slice(*warning.span)] == "g."

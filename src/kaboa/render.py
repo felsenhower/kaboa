@@ -26,7 +26,9 @@ def _markdown_style(config: MarkdownConfig) -> Style:
 
 
 def _span(css_class: str, attributes: dict[str, str], content: str) -> str:
-    data = "".join(f' {name}="{html.escape(value)}"' for name, value in attributes.items())
+    data = "".join(
+        f' {name}="{html.escape(value)}"' for name, value in attributes.items()
+    )
     return f'<span class="{css_class}"{data}>{content}</span>'
 
 
@@ -46,6 +48,7 @@ def _html_style(approximate: str) -> Style:
             "kaboa-cookware", {"data-cookware": key}, usage.name
         ),
     )
+
 
 # Shown in this order before any other keys.
 _METADATA_ORDER = [
@@ -89,7 +92,9 @@ def _label(key: str) -> str:
 def _header(recipe: Recipe) -> str:
     metadata = recipe.metadata
     parts = [f"# {recipe.title}"] if recipe.title else []
-    parts += [_format_value(metadata[key]) for key in _DESCRIPTION_KEYS if key in metadata]
+    parts += [
+        _format_value(metadata[key]) for key in _DESCRIPTION_KEYS if key in metadata
+    ]
     for key in _IMAGE_KEYS:
         value = metadata.get(key)
         for url in value if isinstance(value, list) else [value]:
@@ -194,7 +199,9 @@ def _sections(recipe: Recipe, style: Style, config: Config) -> list[Section]:
                 ]
             )
         table = _table([labels.ingredient, labels.amount, labels.used_in], rows)
-        sections.append(Section("ingredients-list", f"## {labels.ingredients}\n\n{table}"))
+        sections.append(
+            Section("ingredients-list", f"## {labels.ingredients}\n\n{table}")
+        )
 
     if recipe.cookware:
         cookware_rows = [
@@ -208,7 +215,8 @@ def _sections(recipe: Recipe, style: Style, config: Config) -> list[Section]:
         sections.append(Section("cookware-list", f"## {labels.cookware}\n\n{table}"))
 
     title_block = next(
-        (i for i, s in enumerate(recipe.steps) if s.heading and s.heading.level == 1), None
+        (i for i, s in enumerate(recipe.steps) if s.heading and s.heading.level == 1),
+        None,
     )
     blocks = []
     starts_with_heading = False
@@ -218,7 +226,9 @@ def _sections(recipe: Recipe, style: Style, config: Config) -> list[Section]:
         text = _transpile(step, style)
         if not blocks:
             starts_with_heading = step.kind == "heading"
-        blocks.append(text if step.kind == "heading" else _numbered(numbers[index], text))
+        blocks.append(
+            text if step.kind == "heading" else _numbered(numbers[index], text)
+        )
     if blocks:
         # The recipe's own headings already introduce the steps.
         if not starts_with_heading:
@@ -276,7 +286,7 @@ def render_html(recipe: Recipe, *, config: Config | None = None) -> str:
     css = colors + _CSS + config.html.css
     return (
         "<!doctype html>\n"
-        f"<html{lang}>\n<head>\n<meta charset=\"utf-8\">\n"
+        f'<html{lang}>\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f"<title>{title}</title>\n<style>\n{css}\n</style>\n</head>\n"
         f'<body>\n<article class="kaboa-recipe">\n{body}</article>\n</body>\n</html>\n'

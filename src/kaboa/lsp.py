@@ -95,8 +95,16 @@ def semantic_tokens(source: str) -> list[int]:
     previous_line = previous_character = 0
     for start, end, token_type, modifiers in spans:
         for line, character, length in _line_pieces(source, start, end):
-            delta_character = character if line != previous_line else character - previous_character
-            data += [line - previous_line, delta_character, length, token_type, modifiers]
+            delta_character = (
+                character if line != previous_line else character - previous_character
+            )
+            data += [
+                line - previous_line,
+                delta_character,
+                length,
+                token_type,
+                modifiers,
+            ]
             previous_line, previous_character = line, character
     return data
 

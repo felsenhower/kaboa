@@ -40,7 +40,9 @@ def test_kaboa_spans_become_styled_tokens():
     markup = 'a <span class="kaboa-ingredient" data-ingredient="x">b</span> c'
     inline = _Markdown(markup).parsed[1]
     assert inline.children is not None
-    assert [(t.type, t.tag, t.nesting) for t in inline.children if t.type != "text"] == [
+    assert [
+        (t.type, t.tag, t.nesting) for t in inline.children if t.type != "text"
+    ] == [
         ("kaboa-ingredient_open", "kaboa-ingredient", 1),
         ("kaboa-ingredient_close", "kaboa-ingredient", -1),
     ]
@@ -66,7 +68,9 @@ def test_markdown_inside_an_element_keeps_both_styles():
 
 
 def test_other_spans_are_left_alone():
-    styles = styled_text('a <span class="other">b</span> <span class="kaboa-cookware">c</span>')
+    styles = styled_text(
+        'a <span class="other">b</span> <span class="kaboa-cookware">c</span>'
+    )
     assert styles["a b "].color is None
     assert styles["c"].color.name == "green"
 
@@ -84,8 +88,7 @@ def test_unrelated_closing_spans_do_not_end_kaboa_elements_early():
 
 def test_elements_in_table_cells_are_styled():
     styles = styled_text(
-        "| a | b |\n| - | - |\n"
-        '| <span class="kaboa-ingredient">milk</span> | 1 |\n'
+        '| a | b |\n| - | - |\n| <span class="kaboa-ingredient">milk</span> | 1 |\n'
     )
     assert styles["milk"].color.name == "yellow"
 

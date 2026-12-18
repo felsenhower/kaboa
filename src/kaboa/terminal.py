@@ -40,7 +40,9 @@ def _retag(tokens: list[Token]) -> None:
                 open_spans.append(name)
                 if name:
                     child.type, child.tag, child.nesting = f"{name}_open", name, 1
-            elif child.content == "</span>" and open_spans and (name := open_spans.pop()):
+            elif (
+                child.content == "</span>" and open_spans and (name := open_spans.pop())
+            ):
                 child.type, child.tag, child.nesting = f"{name}_close", name, -1
 
 

@@ -113,7 +113,9 @@ Stir in @{cocoa powder = 1-2:{heaped tbsp}} and the @{dark chocolate =-}.
 
 
 def test_markdown_layout():
-    assert render_markdown(parse(SAMPLE)) == """\
+    assert (
+        render_markdown(parse(SAMPLE))
+        == """\
 # Hot Chocolate
 
 A *warm* drink.
@@ -145,6 +147,7 @@ A *warm* drink.
 
 2. Stir in **cocoa powder** and the **dark chocolate**.
 """
+    )
 
 
 def test_markdown_adds_a_steps_heading_unless_the_recipe_has_its_own():
@@ -246,9 +249,7 @@ def test_html_page_structure():
 
 def test_html_elements_are_spans_with_data_attributes():
     html = render_html(parse(SAMPLE))
-    assert (
-        '<span class="kaboa-ingredient" data-ingredient="milk">milk</span>' in html
-    )
+    assert '<span class="kaboa-ingredient" data-ingredient="milk">milk</span>' in html
     assert (
         '<span class="kaboa-cookware" data-cookware="small pot">small pot</span>'
         in html
