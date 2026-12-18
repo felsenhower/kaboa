@@ -15,7 +15,7 @@
       {
         "id": "kaboa",
         "aliases": ["Kaboa"],
-        "extensions": [".kaboa"],
+        "extensions": [".kb", ".kaboa"],
         "configuration": "./language-configuration.json"
       }
     ],
