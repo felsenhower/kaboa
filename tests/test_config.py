@@ -11,7 +11,7 @@ from kaboa.config import (
 )
 from kaboa.errors import KaboaSyntaxError
 from kaboa.parser import parse
-from kaboa.render import render_html, render_markdown
+from kaboa.render import render_markdown
 
 FULL = """\
 labels:
