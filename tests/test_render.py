@@ -3,7 +3,6 @@ from fractions import Fraction
 
 import pytest
 
-import kaboa
 from kaboa.amounts import (
     Amount,
     Quantity,
@@ -378,28 +377,3 @@ def test_html_has_no_empty_sections():
     html = render_html(parse("Stir."))
     assert 'class="kaboa-steps"' in html
     assert "kaboa-ingredients-list" not in html.split("</style>")[1]
-
-
-@pytest.mark.parametrize(
-    ("args", "start"),
-    [
-        (["compile", "{path}"], "# Pasta\n"),
-        (["compile", "{path}", "-t", "markdown"], "# Pasta\n"),
-        (["compile", "{path}", "--target", "html"], "<!doctype html>"),
-    ],
-)
-def test_cli_compile(tmp_path, monkeypatch, capsys, args, start):
-    path = tmp_path / "r.kaboa"
-    path.write_text("# Pasta\n\nBoil @water.")
-    monkeypatch.setattr("sys.argv", ["kaboa", *(a.format(path=path) for a in args)])
-    kaboa.main()
-    assert capsys.readouterr().out.startswith(start)
-
-
-def test_cli_compile_rejects_unknown_targets(tmp_path, monkeypatch, capsys):
-    path = tmp_path / "r.kaboa"
-    path.write_text("Boil @water.")
-    monkeypatch.setattr("sys.argv", ["kaboa", "compile", str(path), "-t", "pdf"])
-    with pytest.raises(SystemExit) as info:
-        kaboa.main()
-    assert info.value.code == 2

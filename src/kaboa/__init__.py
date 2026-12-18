@@ -9,12 +9,25 @@ from kaboa.errors import KaboaSyntaxError, use_color
 from kaboa.parser import Recipe, parse
 from kaboa.render import render_html, render_markdown
 
+# `-` stands for stdin or stdout.
+STDIO = Path("-")
+_FORMATS = {"html": "html", "md": "md", "markdown": "md"}
+_SUFFIXES = {".html": "html", ".htm": "html", ".md": "md", ".markdown": "md"}
+_EXTENSIONS = {"html": ".html", "md": ".md"}
+
 
 def _load(path: Path) -> Recipe:
-    """Parse a file, printing warnings and exiting on errors."""
+    """Parse a file or stdin, printing warnings and exiting on errors."""
     color = use_color(sys.stderr)
     try:
-        recipe = parse(path.read_text(encoding="utf-8"), str(path))
+        if path == STDIO:
+            source, name = sys.stdin.read(), "<stdin>"
+        else:
+            source, name = path.read_text(encoding="utf-8"), str(path)
+    except OSError as error:
+        sys.exit(f"kaboa: cannot read {path}: {error.strerror}")
+    try:
+        recipe = parse(source, name)
     except KaboaSyntaxError as error:
         print(error.render(color=color), file=sys.stderr)
         sys.exit(1)
@@ -33,16 +46,16 @@ def _show(path: Path, output: str, config_path: Path | None) -> None:
         # Imported here so the other operations don't pay for rich.
         from kaboa.terminal import print_recipe
 
-        print_recipe(recipe, config=_config(path, config_path))
+        print_recipe(recipe, config=_config(path.resolve().parent, config_path))
 
 
 def _check(path: Path) -> None:
     _load(path)
 
 
-def _config(recipe_path: Path, explicit: Path | None) -> Config:
-    """Use the given config, else the nearest `kaboa.yaml` above the recipe."""
-    path = explicit or find_config(recipe_path.resolve().parent)
+def _config(directory: Path, explicit: Path | None) -> Config:
+    """Use the given config, else the nearest `kaboa.yaml` in or above `directory`."""
+    path = explicit or find_config(directory)
     if path is None:
         return Config()
     try:
@@ -54,11 +67,39 @@ def _config(recipe_path: Path, explicit: Path | None) -> Config:
         sys.exit(f"kaboa: cannot read {path}: {error.strerror}")
 
 
-def _compile(path: Path, target: str, config_path: Path | None) -> None:
-    config = _config(path, config_path)
-    recipe = _load(path)
-    render = render_html if target == "html" else render_markdown
-    sys.stdout.write(render(recipe, config=config))
+def _compile(
+    input_path: Path,
+    output_path: Path | None,
+    format: str | None,
+    config_path: Path | None,
+) -> None:
+    if output_path is None and input_path == STDIO:
+        sys.exit("kaboa: reading from stdin needs an OUTPUT (use `-` for stdout)")
+    if format is None and output_path not in (None, STDIO):
+        assert output_path is not None
+        format = _SUFFIXES.get(output_path.suffix.lower())
+    format = _FORMATS.get(format or "html", "html")
+    if output_path is None:
+        output_path = input_path.with_suffix(_EXTENSIONS[format])
+    if (
+        input_path != STDIO
+        and output_path != STDIO
+        and input_path.resolve() == output_path.resolve()
+    ):
+        sys.exit(f"kaboa: refusing to overwrite the input {input_path}")
+
+    directory = Path.cwd() if input_path == STDIO else input_path.resolve().parent
+    config = _config(directory, config_path)
+    recipe = _load(input_path)
+    render = render_html if format == "html" else render_markdown
+    text = render(recipe, config=config)
+    if output_path == STDIO:
+        sys.stdout.write(text)
+        return
+    try:
+        output_path.write_text(text, encoding="utf-8")
+    except OSError as error:
+        sys.exit(f"kaboa: cannot write {output_path}: {error.strerror}")
 
 
 def _lsp() -> None:
@@ -101,11 +142,19 @@ def _build_parser() -> argparse.ArgumentParser:
     show.set_defaults(output="pretty")
     _add_config_option(show)
     compile_ = operations.add_parser(
-        "compile", help="transpile a recipe to Markdown or HTML"
+        "compile",
+        help="transpile a recipe to HTML or Markdown",
+        description="Transpile a recipe. Use `-` for INPUT to read stdin and for "
+        "OUTPUT to write stdout. Without OUTPUT, the input's name with the "
+        "format's extension is used.",
     )
-    compile_.add_argument("file", type=Path)
+    compile_.add_argument("file", type=Path, metavar="INPUT")
+    compile_.add_argument("output_file", type=Path, nargs="?", metavar="OUTPUT")
     compile_.add_argument(
-        "-t", "--target", choices=["markdown", "html"], default="markdown"
+        "-f",
+        "--format",
+        choices=list(_FORMATS),
+        help="output format (default: from OUTPUT's extension, else html)",
     )
     _add_config_option(compile_)
     check = operations.add_parser("check", help="check the syntax of a recipe")
@@ -122,7 +171,7 @@ def main() -> None:
         case "check":
             _check(args.file)
         case "compile":
-            _compile(args.file, args.target, args.config)
+            _compile(args.file, args.output_file, args.format, args.config)
         case "lsp":
             _lsp()
         case _:

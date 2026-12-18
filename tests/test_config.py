@@ -170,7 +170,7 @@ def test_cli_finds_the_nearest_config(tmp_path, monkeypatch, capsys):
     write(tmp_path, "labels:\n  steps: Schritte\n")
     (tmp_path / "recipes").mkdir()
     recipe = write(tmp_path / "recipes", RECIPE, name="r.kaboa")
-    run(monkeypatch, "compile", recipe)
+    run(monkeypatch, "compile", "-f", "md", recipe, "-")
     assert "## Schritte" in capsys.readouterr().out
 
 
@@ -178,13 +178,13 @@ def test_cli_config_option_overrides_discovery(tmp_path, monkeypatch, capsys):
     write(tmp_path, "labels:\n  steps: Schritte\n")
     other = write(tmp_path, "labels:\n  steps: Etapes\n", name="other.yaml")
     recipe = write(tmp_path, RECIPE, name="r.kaboa")
-    run(monkeypatch, "compile", recipe, "--config", other)
+    run(monkeypatch, "compile", "-f", "md", recipe, "-", "--config", other)
     assert "## Etapes" in capsys.readouterr().out
 
 
 def test_cli_without_config_uses_defaults(tmp_path, monkeypatch, capsys):
     recipe = write(tmp_path, RECIPE, name="r.kaboa")
-    run(monkeypatch, "compile", recipe)
+    run(monkeypatch, "compile", "-f", "md", recipe, "-")
     assert "## Steps" in capsys.readouterr().out
 
 
@@ -197,6 +197,7 @@ def test_cli_reports_config_errors(tmp_path, monkeypatch, capsys):
     captured = capsys.readouterr()
     assert "error: unknown option `htm`" in captured.err
     assert captured.out == ""
+    assert not (tmp_path / "r.html").exists()
 
 
 def test_cli_reports_unreadable_config(tmp_path, monkeypatch):
