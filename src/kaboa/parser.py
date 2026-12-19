@@ -11,7 +11,14 @@ from parsimonious.exceptions import ParseError
 from parsimonious.grammar import Grammar
 from parsimonious.nodes import Node
 
-from kaboa.amounts import Amount, AmountError, Quantity, find_node, parse_amount
+from kaboa.amounts import (
+    Amount,
+    AmountError,
+    Quantity,
+    find_node,
+    find_nodes,
+    parse_amount,
+)
 from kaboa.errors import KaboaSyntaxError, KaboaWarning
 
 _FRONTMATTER_CLOSE = re.compile(r"^---[ \t]*\r?$", re.MULTILINE)
@@ -35,12 +42,17 @@ _GRAMMAR = Grammar(
     ingredient      = simple / braced
     cookware        = simple / cookware_braced
     simple          = ~r"[^\W\d]\w*"
-    braced          = "{" ws name ws (operator amount)? "}"
+    braced          = "{" ws name ws (override ws)* (operator amount)? "}"
     operator        = "=-" / "="
-    cookware_braced = "{" ws name ws "}"
+    cookware_braced = "{" ws name ws (override ws)* "}"
+    override        = override_op ws override_text
+    override_op     = "|-" / "|"
+    override_text   = text_wrapped / text_plain
+    text_wrapped    = group &(ws ("=" / "|" / "}"))
+    text_plain      = (escape / group / ~r"[^{}\\=|]+")+
     name            = name_wrapped / name_plain
-    name_wrapped    = group &(ws ("=" / "}"))
-    name_plain      = (escape / group / ~r"[^{}\\=]+")+
+    name_wrapped    = group &(ws ("=" / "|" / "}"))
+    name_plain      = (escape / group / ~r"[^{}\\=|]+")+
     amount          = (escape / group / ~r"[^{}\\]+")*
     group           = "{" (escape / group / ~r"[^{}\\]+")* "}"
     escape          = ~r"\\."
@@ -60,12 +72,20 @@ class IngredientUsage:
     amount: Amount | None = None
     # Declared as an intermediate result by `->`.
     produced: bool = False
+    # What `| text` shows in the text, and `|- text` in the list.
+    text: str | None = None
+    list_text: str | None = None
+    # Offsets into `Step.text` of the whole `|- text`.
+    list_at: Span | None = None
 
 
 @dataclass(frozen=True)
 class CookwareUsage:
     name: str
     used_at: Span
+    text: str | None = None
+    list_text: str | None = None
+    list_at: Span | None = None
 
 
 @dataclass(frozen=True)
@@ -117,6 +137,20 @@ class Ingredient:
         """Declared by a `->`, so it is made along the way and not bought."""
         return self.declared_at.usage.produced
 
+    @property
+    def text(self) -> str | None:
+        """The `|` text of the declaration, which later usages show as well."""
+        return self.declared_at.usage.text
+
+    @property
+    def list_name(self) -> str:
+        """What the ingredient list shows: `|-`, else `|`, else the name."""
+        usage = self.declared_at.usage
+        for shown in (usage.list_text, usage.text):
+            if shown is not None:
+                return shown
+        return self.name
+
 
 @dataclass
 class Cookware:
@@ -129,6 +163,20 @@ class Cookware:
     def declared_at(self) -> StepUsage[CookwareUsage]:
         """The first usage is the declaration."""
         return self.usages[0]
+
+    @property
+    def text(self) -> str | None:
+        """The `|` text of the declaration, which later usages show as well."""
+        return self.declared_at.usage.text
+
+    @property
+    def list_name(self) -> str:
+        """What the cookware list shows: `|-`, else `|`, else the name."""
+        usage = self.declared_at.usage
+        for shown in (usage.list_text, usage.text):
+            if shown is not None:
+                return shown
+        return self.name
 
 
 @dataclass
@@ -223,10 +271,10 @@ def _split_steps(source: str, body_start: int) -> Iterator[tuple[int, int]]:
             cursor = separator.end()
 
 
-def _scan_braces(text: str, open_at: int) -> tuple[int | None, int | None]:
-    """Return the index of the matching `}` and of the first top-level `=`."""
+def _scan_braces(text: str, open_at: int) -> tuple[int | None, list[tuple[int, str]]]:
+    """Return the index of the matching `}` and the top-level `|` and first `=`."""
     depth = 0
-    equals = None
+    delimiters: list[tuple[int, str]] = []
     i = open_at
     while i < len(text):
         char = text[i]
@@ -238,11 +286,13 @@ def _scan_braces(text: str, open_at: int) -> tuple[int | None, int | None]:
         elif char == "}":
             depth -= 1
             if depth == 0:
-                return i, equals
-        elif char == "=" and depth == 1 and equals is None:
-            equals = i
+                return i, delimiters
+        elif char in "=|" and depth == 1:  # noqa: SIM102
+            # What follows the first `=` is the amount, where `|` is just text.
+            if not any(kind == "=" for _, kind in delimiters):
+                delimiters.append((i, char))
         i += 1
-    return None, equals
+    return None, delimiters
 
 
 def _diagnose(
@@ -260,7 +310,7 @@ def _diagnose(
         absolute = (offset + span[0], offset + span[1])
         return KaboaSyntaxError(message, source, absolute, label, path=path, help=help)
 
-    close, equals = _scan_braces(text, at)
+    close, delimiters = _scan_braces(text, at)
     if close is None:
         return error(
             "unclosed brace",
@@ -268,11 +318,27 @@ def _diagnose(
             "this brace is never closed",
             f"close it with `}}`, or write `\\{sigil}` for a literal `{sigil}`",
         )
-    name_end = close if equals is None else equals
-    if not text[at + 1 : name_end].strip():
-        if equals is None:
+    equals = next((i for i, kind in delimiters if kind == "="), None)
+    first = delimiters[0][0] if delimiters else close
+    if not text[at + 1 : first].strip():
+        if not delimiters:
             return error("missing name", (at - 1, close + 1), "expected a name")
-        return error("missing name", (equals, equals + 1), "expected a name before `=`")
+        return error(
+            "missing name",
+            (first, first + 1),
+            f"expected a name before `{text[first]}`",
+        )
+    for index, (pos, kind) in enumerate(delimiters):
+        if kind != "|":
+            continue
+        start = pos + 1 + (text[pos + 1 : pos + 2] == "-")
+        end = delimiters[index + 1][0] if index + 1 < len(delimiters) else close
+        if not text[start:end].strip():
+            return error(
+                f"missing text after `{text[pos:start]}`",
+                (pos, start),
+                "expected the text to show",
+            )
     if not is_ingredient and equals is not None:
         amount_end = equals + len(text[equals:close].rstrip())
         return error(
@@ -284,26 +350,31 @@ def _diagnose(
     return error("invalid syntax", (at - 1, close + 1), "could not parse this element")
 
 
-def _extract_name(node: Node) -> str | None:
-    match node.expr_name:
-        case "simple":
-            return node.text.replace("_", " ")
-        case "name_wrapped":
-            name = node.children[0].text[1:-1]
-        case "name_plain":
-            name = node.text
-        case _:
-            for child in node.children:
-                if (name := _extract_name(child)) is not None:
-                    return name
-            return None
-    return re.sub(r"\\([{}])", r"\1", name.strip())
+def _group_text(node: Node) -> str:
+    """The text of a `name` or `override_text` node, without wrapping braces."""
+    child = node.children[0]
+    if child.expr_name in ("name_wrapped", "text_wrapped"):
+        text = child.children[0].text[1:-1]
+    else:
+        text = child.text
+    return re.sub(r"\\([{}|=])", r"\1", text.strip())
+
+
+@dataclass(frozen=True)
+class _Element:
+    is_ingredient: bool
+    name: str
+    used_at: Span
+    amount: Amount | None = None
+    text: str | None = None
+    list_text: str | None = None
+    list_at: Span | None = None
 
 
 def _match_element(
     source: str, offset: int, text: str, match: re.Match[str], path: str | None
-) -> tuple[bool, str, Span, Amount | None]:
-    """Parse the element at the sigil `match`; returns (is_ingredient, name, used_at, amount)."""
+) -> _Element:
+    """Parse the element at the sigil `match`."""
     is_ingredient = text[match.start()] == "@"
     rule = _GRAMMAR["ingredient" if is_ingredient else "cookware"]
     try:
@@ -312,8 +383,12 @@ def _match_element(
         raise _diagnose(
             source, offset, text, match.end(), is_ingredient, path
         ) from None
-    name = _extract_name(node)
-    assert name is not None
+    if simple := find_node(node, "simple"):
+        name = simple.text.replace("_", " ")
+    else:
+        name_node = find_node(node, "name")
+        assert name_node is not None
+        name = _group_text(name_node)
     used_at = (match.start(), node.end)
     if not name:
         raise KaboaSyntaxError(
@@ -332,6 +407,39 @@ def _match_element(
             path=path,
             help="write `\\}` for a literal `}`",
         )
+    text_override = list_override = None
+    list_at = None
+    for override in find_nodes(node, "override"):
+        operator_node = find_node(override, "override_op")
+        value_node = find_node(override, "override_text")
+        assert operator_node is not None and value_node is not None
+        shown = operator_node.text
+        span = (override.start, override.start + len(override.text.rstrip()))
+
+        def problem(message: str, label: str, span: Span = span) -> KaboaSyntaxError:
+            return KaboaSyntaxError(
+                message,
+                source,
+                (offset + span[0], offset + span[1]),
+                label,
+                path=path,
+            )
+
+        value = _group_text(value_node)
+        if not value:
+            raise problem(
+                f"missing text after `{shown}`",
+                "expected the text to show",
+                (operator_node.start, operator_node.end),
+            )
+        if shown == "|-":
+            if list_override is not None:
+                raise problem("`|-` is given twice", "an element can have one `|-`")
+            list_override, list_at = value, span
+        else:
+            if text_override is not None:
+                raise problem("`|` is given twice", "an element can have one `|`")
+            text_override = value
     amount = None
     if (operator := find_node(node, "operator")) is not None:
         amount_node = find_node(node, "amount")
@@ -360,7 +468,9 @@ def _match_element(
                 path=path,
                 help=error.help,
             ) from None
-    return is_ingredient, name, used_at, amount
+    return _Element(
+        is_ingredient, name, used_at, amount, text_override, list_override, list_at
+    )
 
 
 def _check_declaration(
@@ -385,8 +495,8 @@ def _check_declaration(
             )
         if match is None:
             return
-        _, _, used_at, _ = _match_element(source, offset, line, match, path)
-        pos = used_at[1]
+        element = _match_element(source, offset, line, match, path)
+        pos = element.used_at[1]
 
 
 def _parse_step(source: str, start: int, end: int, path: str | None) -> Step:
@@ -410,14 +520,29 @@ def _parse_step(source: str, start: int, end: int, path: str | None) -> Step:
             )
     pos = 0
     while (match := _START.search(text, pos)) is not None:
-        is_ingredient, name, used_at, amount = _match_element(
-            source, start, text, match, path
-        )
-        if is_ingredient:
-            step.ingredients.append(IngredientUsage(name, used_at, amount))
+        element = _match_element(source, start, text, match, path)
+        if element.is_ingredient:
+            step.ingredients.append(
+                IngredientUsage(
+                    element.name,
+                    element.used_at,
+                    element.amount,
+                    text=element.text,
+                    list_text=element.list_text,
+                    list_at=element.list_at,
+                )
+            )
         else:
-            step.cookware.append(CookwareUsage(name, used_at))
-        pos = used_at[1]
+            step.cookware.append(
+                CookwareUsage(
+                    element.name,
+                    element.used_at,
+                    text=element.text,
+                    list_text=element.list_text,
+                    list_at=element.list_at,
+                )
+            )
+        pos = element.used_at[1]
     _apply_arrow(source, start, step, path)
     _classify(step)
     return step
@@ -614,6 +739,87 @@ def _similar_units(
     return warnings
 
 
+def _line_of(source: str, offset: int) -> int:
+    return source.count("\n", 0, offset) + 1
+
+
+def _check_list_overrides(
+    source: str,
+    path: str | None,
+    steps: list[Step],
+    ingredients: dict[str, Ingredient],
+    cookware: dict[str, Cookware],
+) -> None:
+    """`|-` belongs to the declaration, the first usage; anywhere else it is an error."""
+    errors = []
+    groups: list[tuple[str, dict[str, Ingredient] | dict[str, Cookware]]] = [
+        ("ingredient", ingredients),
+        ("cookware", cookware),
+    ]
+    for kind, items in groups:
+        for item in items.values():
+            declared = item.declared_at
+            line = _line_of(
+                source, steps[declared.step].start + declared.usage.used_at[0]
+            )
+            for later in item.usages[1:]:
+                if later.usage.list_at is None:
+                    continue
+                start = steps[later.step].start
+                begin, end = later.usage.list_at
+                errors.append(
+                    KaboaSyntaxError(
+                        f"`|-` can only be used where {kind} `{item.name}` is declared",
+                        source,
+                        (start + begin, start + end),
+                        f"`{item.name}` was already declared at line {line}",
+                        path=path,
+                        help="move the `|-` to the declaration, or remove it",
+                    )
+                )
+    if errors:
+        raise min(errors, key=lambda error: error.span)
+
+
+def _redundant_hidden_usages(
+    source: str,
+    path: str | None,
+    steps: list[Step],
+    ingredients: dict[str, Ingredient],
+    cookware: dict[str, Cookware],
+) -> list[KaboaWarning]:
+    """A hidden usage after the declaration does nothing, unless it carries an amount."""
+    warnings = []
+    groups: list[tuple[str, dict[str, Ingredient] | dict[str, Cookware]]] = [
+        ("ingredient", ingredients),
+        ("cookware", cookware),
+    ]
+    for kind, items in groups:
+        for item in items.values():
+            declared = item.declared_at
+            line = _line_of(
+                source, steps[declared.step].start + declared.usage.used_at[0]
+            )
+            for later in item.usages[1:]:
+                usage = later.usage
+                step = steps[later.step]
+                if not step.is_hidden(usage.used_at):
+                    continue
+                if getattr(usage, "amount", None) is not None:
+                    continue
+                warnings.append(
+                    KaboaWarning(
+                        f"{kind} `{item.name}` is used in a hidden block but was already declared",
+                        source,
+                        (step.start + usage.used_at[0], step.start + usage.used_at[1]),
+                        f"already declared at line {line}",
+                        path=path,
+                        help="remove it, or use it in a step",
+                    )
+                )
+    return warnings
+
+
 def parse(source: str, path: str | None = None) -> Recipe:
     """Parse a recipe; raises `KaboaSyntaxError` on malformed elements."""
     metadata, body_start = split_frontmatter(source, path)
@@ -634,8 +840,10 @@ def parse(source: str, path: str | None = None) -> Recipe:
                 name_key(cookware_usage.name), Cookware(cookware_usage.name, [])
             )
             item.usages.append(StepUsage(index, cookware_usage))
+    _check_list_overrides(source, path, steps, ingredients, cookware)
     warnings = (
         _unused_declarations(source, path, steps, ingredients, cookware)
+        + _redundant_hidden_usages(source, path, steps, ingredients, cookware)
         + _unused_results(source, path, steps, ingredients)
         + _similar_units(source, path, steps)
     )

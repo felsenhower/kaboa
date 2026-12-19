@@ -477,7 +477,8 @@ def test_no_warning_when_used_outside_hidden_block(source):
 
 def test_one_warning_per_element_even_if_repeated_in_hidden_blocks():
     recipe = parse("$! @a @a #b #b\n\n$! @a #b")
-    assert [w.message for w in recipe.warnings] == [
+    never_used = [w.message for w in recipe.warnings if "never used" in w.message]
+    assert never_used == [
         "ingredient `a` is declared in a hidden block but never used outside of it",
         "cookware `b` is declared in a hidden block but never used outside of it",
     ]

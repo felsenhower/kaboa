@@ -53,10 +53,11 @@
           "name": "meta.ingredient.kaboa",
           "patterns": [
             { "include": "#amount" },
+            { "include": "#override" },
             { "include": "#escape" },
             { "include": "#ingredient-group" },
             {
-              "match": "[^{}\\\\=]+",
+              "match": "[^{}\\\\=|]+",
               "name": "entity.name.function.ingredient.kaboa"
             }
           ]
@@ -87,10 +88,11 @@
           },
           "name": "meta.cookware.kaboa",
           "patterns": [
+            { "include": "#override" },
             { "include": "#escape" },
             { "include": "#cookware-group" },
             {
-              "match": "[^{}\\\\]+",
+              "match": "[^{}\\\\|]+",
               "name": "entity.name.type.cookware.kaboa"
             }
           ]
@@ -102,6 +104,25 @@
       "end": "\\}",
       "name": "entity.name.type.cookware.kaboa",
       "patterns": [{ "include": "#escape" }, { "include": "#cookware-group" }]
+    },
+    "override": {
+      "begin": "\\|-?",
+      "beginCaptures": { "0": { "name": "keyword.control.override.kaboa" } },
+      "end": "(?=[=|}])",
+      "name": "meta.override.kaboa",
+      "patterns": [
+        { "include": "#escape" },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "name": "string.quoted.override.kaboa",
+          "patterns": [{ "include": "#escape" }, { "include": "#group" }]
+        },
+        {
+          "match": "[^{}\\\\=|]+",
+          "name": "string.quoted.override.kaboa"
+        }
+      ]
     },
     "amount": {
       "begin": "=-?",

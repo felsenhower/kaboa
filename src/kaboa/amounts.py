@@ -1,5 +1,5 @@
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal
 from fractions import Fraction
@@ -71,6 +71,15 @@ class AmountError(Exception):
         self.span = span
         self.label = label
         self.help = help
+
+
+def find_nodes(node: Node, expr_name: str) -> Iterator[Node]:
+    """Yield the outermost nodes named `expr_name`, in order."""
+    if node.expr_name == expr_name:
+        yield node
+        return
+    for child in node.children:
+        yield from find_nodes(child, expr_name)
 
 
 def find_node(node: Node, expr_name: str) -> Node | None:

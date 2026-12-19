@@ -1,7 +1,7 @@
 import html
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import comrak
@@ -168,17 +168,32 @@ def _step_numbers(usages: Iterable[Any], numbers: dict[int, int]) -> str:
     return ", ".join(map(str, used))
 
 
-def _transpile(step: Step, style: Style) -> str:
+def _shown(own: str | None, declared: str | None, name: str) -> str:
+    """The text of a usage: its own `|`, else the declaration's, else its name."""
+    for text in (own, declared):
+        if text is not None:
+            return text
+    return name
+
+
+def _transpile(step: Step, style: Style, recipe: Recipe) -> str:
     """Replace the Kaboa elements in a step with Markdown and drop hidden lines."""
     text = step.text
     edits: list[tuple[int, int, str]] = []
     for usage in step.ingredients:
         if not step.is_hidden(usage.used_at):
-            replacement = style.ingredient(usage, name_key(usage.name))
+            key = name_key(usage.name)
+            declared = recipe.ingredients.get(key)
+            shown = _shown(usage.text, declared.text if declared else None, usage.name)
+            replacement = style.ingredient(replace(usage, name=shown), key)
             edits.append((*usage.used_at, replacement))
-    for usage in step.cookware:
-        if not step.is_hidden(usage.used_at):
-            edits.append((*usage.used_at, style.cookware(usage, name_key(usage.name))))
+    for cookware in step.cookware:
+        if not step.is_hidden(cookware.used_at):
+            key = name_key(cookware.name)
+            item = recipe.cookware.get(key)
+            shown = _shown(cookware.text, item.text if item else None, cookware.name)
+            replacement = style.cookware(replace(cookware, name=shown), key)
+            edits.append((*cookware.used_at, replacement))
     for start, end in step.hidden:
         # Drop the whole line, so no blank line is left that would split the step.
         while start > 0 and text[start - 1] in " \t":
@@ -201,12 +216,12 @@ def _numbered(number: int, text: str) -> str:
     return prefix + ("\n" + " " * len(prefix)).join(text.split("\n"))
 
 
-def _heading(step: Step, style: Style) -> str:
+def _heading(step: Step, style: Style, recipe: Recipe) -> str:
     """A heading block as Markdown, written with `#`.
 
     Levels 2 to 6 move one level down, since the generated sections use level 2.
     """
-    text = _transpile(step, style)
+    text = _transpile(step, style, recipe)
     assert step.heading is not None
     if html_heading := HTML_HEADING.fullmatch(text):
         inner = " ".join(html_heading.group(2).split())
@@ -242,7 +257,7 @@ def _sections(recipe: Recipe, style: Style, config: Config) -> list[Section]:
     title = None
     title_step = recipe.steps[title_block] if title_block is not None else None
     if title_step and title_step.heading and title_step.heading.text:
-        title = _heading(title_step, style)
+        title = _heading(title_step, style, recipe)
     elif display_title := _display_title(recipe, metadata):
         title = f"# {display_title}"
 
@@ -256,7 +271,7 @@ def _sections(recipe: Recipe, style: Style, config: Config) -> list[Section]:
         # Intermediate results are made along the way, not bought.
         if ingredient.is_intermediate:
             continue
-        shown = IngredientUsage(ingredient.name, (0, 0))
+        shown = IngredientUsage(ingredient.list_name, (0, 0))
         amounts = [
             u.usage.amount
             for u in ingredient.usages
@@ -284,7 +299,7 @@ def _sections(recipe: Recipe, style: Style, config: Config) -> list[Section]:
     if recipe.cookware:
         cookware_rows = [
             [
-                style.cookware(CookwareUsage(item.name, (0, 0)), key),
+                style.cookware(CookwareUsage(item.list_name, (0, 0)), key),
                 _step_numbers(item.usages, numbers),
             ]
             for key, item in recipe.cookware.items()
@@ -297,9 +312,9 @@ def _sections(recipe: Recipe, style: Style, config: Config) -> list[Section]:
         if step.kind == "declaration" or index == title_block:
             continue
         if step.kind == "heading":
-            blocks.append(_heading(step, style))
+            blocks.append(_heading(step, style, recipe))
         else:
-            blocks.append(_numbered(numbers[index], _transpile(step, style)))
+            blocks.append(_numbered(numbers[index], _transpile(step, style, recipe)))
     if blocks:
         blocks.insert(0, f"## {labels.steps}")
         sections.append(Section("steps", "\n\n".join(blocks)))

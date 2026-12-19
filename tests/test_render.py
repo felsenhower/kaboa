@@ -206,7 +206,7 @@ def test_markdown_indents_continuation_lines_of_long_numbers():
 
 
 def test_markdown_escapes_pipes_in_table_cells():
-    markdown = render_markdown(parse("Add @{a|b = {x|y}}."))
+    markdown = render_markdown(parse("Add @{a\\|b = {x|y}}."))
     assert "| **a\\|b** | x\\|y | 1 |" in markdown
 
 

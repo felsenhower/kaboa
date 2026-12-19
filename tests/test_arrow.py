@@ -160,7 +160,8 @@ def test_one_warning_per_unused_result_even_if_produced_twice():
 def test_a_hidden_use_does_not_count():
     recipe = parse("Dice @a. -> @x\n\nFry.\n$! @x")
     assert [w.message for w in recipe.warnings] == [
-        "intermediate result `x` is never used"
+        "intermediate result `x` is never used",
+        "ingredient `x` is used in a hidden block but was already declared",
     ]
 
 
