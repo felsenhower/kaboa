@@ -44,9 +44,9 @@ def test_no_frontmatter():
 def test_steps():
     recipe = parse(INSTANT_COFFEE)
     assert [names(s.ingredients) for s in recipe.steps] == [
-        ["instant coffee"],
+        ["instant_coffee"],
         ["water"],
-        ["instant coffee"],
+        ["instant_coffee"],
     ]
     assert [names(s.cookware) for s in recipe.steps] == [[], ["kettle"], []]
 
@@ -312,8 +312,8 @@ def test_missing_amount_raises(source):
 
 def test_recipe_ingredients():
     recipe = parse(INSTANT_COFFEE)
-    assert list(recipe.ingredients) == ["instant coffee", "water"]
-    coffee = recipe.ingredients["instant coffee"]
+    assert list(recipe.ingredients) == ["instant_coffee", "water"]
+    coffee = recipe.ingredients["instant_coffee"]
     assert [u.step for u in coffee.usages] == [0, 2]
     assert coffee.declared_at.step == 0
     step = recipe.steps[0]

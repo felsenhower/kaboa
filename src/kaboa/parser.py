@@ -149,7 +149,7 @@ class Ingredient:
         for shown in (usage.list_text, usage.text):
             if shown is not None:
                 return shown
-        return self.name
+        return usage.name
 
 
 @dataclass
@@ -176,7 +176,7 @@ class Cookware:
         for shown in (usage.list_text, usage.text):
             if shown is not None:
                 return shown
-        return self.name
+        return usage.name
 
 
 @dataclass
@@ -384,7 +384,7 @@ def _match_element(
             source, offset, text, match.end(), is_ingredient, path
         ) from None
     if simple := find_node(node, "simple"):
-        name = simple.text.replace("_", " ")
+        name = simple.text
     else:
         name_node = find_node(node, "name")
         assert name_node is not None
@@ -469,7 +469,13 @@ def _match_element(
                 help=error.help,
             ) from None
     return _Element(
-        is_ingredient, name, used_at, amount, text_override, list_override, list_at
+        is_ingredient,
+        name,
+        used_at,
+        amount,
+        text_override,
+        list_override,
+        list_at,
     )
 
 

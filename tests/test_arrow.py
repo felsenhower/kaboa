@@ -134,10 +134,12 @@ def test_results_are_declared_by_the_arrow_and_tracked_across_steps():
     assert recipe.warnings == []
 
 
-def test_results_match_uses_written_the_other_way():
-    recipe = parse("Dice @a. -> @diced_onions\n\nFry @{Diced Onions}.")
-    assert list(recipe.ingredients) == ["a", "diced onions"]
+def test_a_result_is_matched_by_its_identifier_not_its_display_text():
+    recipe = parse("Dice @a. -> @diced_onions\n\nFry @{Diced_Onions}.")
+    assert list(recipe.ingredients) == ["a", "diced_onions"]
     assert recipe.warnings == []
+    other = parse("Dice @a. -> @diced_onions\n\nFry @{diced onions}.")
+    assert list(other.ingredients) == ["a", "diced_onions", "diced onions"]
 
 
 def test_a_result_that_is_never_used_is_a_warning():
