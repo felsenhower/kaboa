@@ -1,4 +1,9 @@
-# kaboa
+<h1 align="center">kaboa</h1>
+
+<p align="center">
+     <img src="assets/icon-128.png">
+</p>
+
 
 kaboa is a Markdown extension for hacking cooking recipes that is inspired by [Cooklang](https://cooklang.org/) and Smutje[^smutje].
 
