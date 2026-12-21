@@ -1,6 +1,6 @@
 # kaboa
 
-kaboa is a Markdown extension for hacking cooking recipes that is inspired by [Cooklang](https://cooklang.org/) and Smutje[^smutje]
+kaboa is a Markdown extension for hacking cooking recipes that is inspired by [Cooklang](https://cooklang.org/) and Smutje[^smutje].
 
 [^smutje]: Smutje was a cooking recipe language in the ancient times of the internet.
 
@@ -28,6 +28,19 @@ $ pip install kaboa
 
 Recipes can be compiled to HTML or Markdown via `kaboa compile`, or pretty-printed to the terminal with `kaboa show`.
 
-For the recipe above, the compiled HTML might look like this:
+## Gallery
 
-![Example HTML](./examples/ramen.png)
+<table>
+  <tr>
+    <td align="center" valign="middle" width="50%">
+      <img src="examples/ramen_html.png" alt="Example html output.">
+      <br>
+      <sub>HTML output of `kaboa compile`.</sub>
+    </td>
+    <td align="center" valign="middle">
+      <img src="examples/ramen_term.svg" alt="Example terminal output.">
+      <br>
+      <sub>Terminal output of `kaboa show`.</sub>
+    </td>
+  </tr>
+</table>
