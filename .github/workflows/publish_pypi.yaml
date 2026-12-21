@@ -28,5 +28,5 @@ jobs:
       - name: Build package
         run: uv build --sdist --wheel
 
-      # - name: Publish to PyPI
-      #   run: uv publish
+      - name: Publish to PyPI
+        run: uv publish --dry-run
