@@ -1,10 +1,12 @@
 [project]
 name = "kaboa"
 version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
+description = "A Markdown extension for hacking cooking recipes"
+license = "MIT"
+license-files = ["LICENSE"]
+readme = { file = "pypi/README_pypi.md", content-type = "text/markdown" }
 authors = [
-    { name = "Ruben Felgenhauer" }
+    { name = "Ruben Felgenhauer", email = "Ruben.Felgenhauer@posteo.de" }
 ]
 requires-python = ">=3.13"
 dependencies = [
@@ -29,3 +31,9 @@ dev = [
     "ruff>=0.17.7",
     "ty>=1.4.0",
 ]
+
+[project.urls]
+"Source" = "https://github.com/felsenhower/kaboa"
+# TODO
+# "Documentation" = 
+"Issue tracker" = "https://github.com/felsenhower/kaboa/issues"
