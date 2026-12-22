@@ -1,0 +1,41 @@
+name: Publish VS Code extension
+
+on:
+  push:
+  pull_request:
+
+# on:
+#   push:
+#     tags:
+#       - "v*"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: vscode
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Package extension
+        run: npx --yes @vscode/vsce@3 package -o kaboa.vsix
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaboa-vsix
+          path: vscode/kaboa.vsix
+
+      # - name: Publish to the Marketplace
+      #   run: npx --yes @vscode/vsce@3 publish --packagePath kaboa.vsix
+      #   env:
+      #     VSCE_PAT: ${{ secrets.VSCE_PAT }}
