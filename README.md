@@ -54,7 +54,6 @@ Recipes can be compiled to HTML or Markdown via `kaboa compile`, or pretty-print
 
 For more information:
 - Run `kaboa --help`
-- Visit the [GitHub repo](https://github.com/felsenhower/kaboa)
 - Read the [documentation](https://felsenhower.github.io/kaboa/)
 
 ## Visual Studio Code Extension
