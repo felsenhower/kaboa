@@ -1,4 +1,4 @@
-name: Publish to PyPI
+name: Python Wheel
 
 on:
   push:
