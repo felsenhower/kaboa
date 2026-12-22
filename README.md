@@ -40,12 +40,17 @@ Recipes can be compiled to HTML or Markdown via `kaboa compile`, or pretty-print
     <td align="center" valign="middle" width="50%">
       <img src="examples/ramen_html.png" alt="Example html output.">
       <br>
-      <sub>HTML output of `kaboa compile`.</sub>
+      <sub>HTML output of <code>kaboa compile</code>.</sub>
     </td>
     <td align="center" valign="middle">
       <img src="examples/ramen_term.svg" alt="Example terminal output.">
       <br>
-      <sub>Terminal output of `kaboa show`.</sub>
+      <sub>Terminal output of <code>kaboa show</code>.</sub>
     </td>
   </tr>
 </table>
+
+For more information:
+- Run `kaboa --help`
+- Visit the [GitHub repo](https://github.com/felsenhower/kaboa)
+- Read the [documentation](https://felsenhower.github.io/kaboa/)

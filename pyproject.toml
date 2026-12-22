@@ -34,6 +34,5 @@ dev = [
 
 [project.urls]
 "Source" = "https://github.com/felsenhower/kaboa"
-# TODO
-# "Documentation" = 
+"Documentation" = "https://felsenhower.github.io/kaboa/"
 "Issue tracker" = "https://github.com/felsenhower/kaboa/issues"
