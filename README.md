@@ -61,4 +61,4 @@ For more information:
 
 There is also a [VSCode Extension](https://marketplace.visualstudio.com/items?itemName=felsenhower.kaboa) that is available on the Marketplace.
 
-It supports syntax highlighting and warnings / errors via the `kaboa lsp`. The latter requires `kaboa` to be installed (see [Installation](#installation)).
+It supports syntax highlighting and warnings / errors via the kaboa lsp. The latter requires `kaboa` to be installed (see [Installation](#installation)).
