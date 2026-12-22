@@ -1,0 +1,32 @@
+site_name: Kaboa
+site_description: A Markdown extension for hacking cooking recipes
+site_url: https://felsenhower.github.io/kaboa/
+repo_url: https://github.com/felsenhower/kaboa
+repo_name: felsenhower/kaboa
+
+theme:
+  name: readthedocs
+
+nav:
+  - Home: index.md
+  - Installation: installation.md
+  - Syntax specification: syntax.md
+  - CLI usage: cli.md
+  - API specification: api.md
+  - Tips and Tricks: tips.md
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: google
+            show_root_heading: true
+            show_source: false
+
+markdown_extensions:
+  - admonition
+  - toc:
+      permalink: true

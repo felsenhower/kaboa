@@ -1,3 +1,5 @@
+"""TODO: The API documentation is generated from the docstrings of this package."""
+
 import argparse
 import json
 import sys

@@ -17,6 +17,12 @@ check:
 format:
     uv run ruff format
 
+docs-serve:
+    uv run --group docs mkdocs serve
+
+docs-build:
+    uv run --group docs mkdocs build --strict
+
 # Bump version to NEW_VERSION
 bump-version NEW_VERSION:
     @echo Bumping from version {{VERSION}} to {{NEW_VERSION}}

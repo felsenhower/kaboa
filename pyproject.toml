@@ -31,6 +31,10 @@ dev = [
     "ruff>=0.17.7",
     "ty>=1.4.0",
 ]
+docs = [
+    "mkdocs>=1.6,<2",
+    "mkdocstrings[python]>=1.0.8",
+]
 
 [project.urls]
 "Source" = "https://github.com/felsenhower/kaboa"
