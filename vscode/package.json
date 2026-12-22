@@ -3,7 +3,7 @@
   "displayName": "Kaboa",
   "description": "Language support for Kaboa recipe files",
   "version": "0.1.0",
-  "publisher": "kaboa",
+  "publisher": "felsenhower",
   "license": "MIT",
   "icon": "icon.png",
   "keywords": ["kaboa", "recipe", "cooking", "markdown"],
