@@ -10,7 +10,7 @@ on:
 #       - "v*"
 
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
 
     defaults:
@@ -28,14 +28,29 @@ jobs:
         run: npm ci
 
       - name: Package extension
-        run: npx --yes @vscode/vsce@3 package -o kaboa.vsix
+        run: npx --yes @vscode/vsce@4 package -o kaboa.vsix
 
       - uses: actions/upload-artifact@v4
         with:
           name: kaboa-vsix
           path: vscode/kaboa.vsix
 
-      # - name: Publish to the Marketplace
-      #   run: npx --yes @vscode/vsce@3 publish --packagePath kaboa.vsix
-      #   env:
-      #     VSCE_PAT: ${{ secrets.VSCE_PAT }}
+  # publish:
+  #   needs: build
+  #   runs-on: ubuntu-latest
+  #   # Only if the Marketplace policy names an environment; it must match exactly.
+  #   # environment: marketplace
+  #   permissions:
+  #     contents: read
+  #     id-token: write
+  #   steps:
+  #     - uses: actions/setup-node@v4
+  #       with:
+  #         node-version: 22
+  #
+  #     - uses: actions/download-artifact@v4
+  #       with:
+  #         name: kaboa-vsix
+  #
+  #     - name: Publish to the Marketplace
+  #       run: npx --yes @vscode/vsce@4 publish --packagePath kaboa.vsix --oidc
