@@ -5,6 +5,15 @@ IFS=$'\n\t'
 
 [ "${SHELLCHECK:-0}" == "1" ] && shellcheck "$0"
 
+# Dependencies:
+#   - kaboa
+#   - node
+#   - imagemagick
+#   - zopflipng
+#   - termframe
+# Prerequisites:
+#   Run `npm install` in this directory.
+
 find ../examples -name '*.kb' | while read -r f ; do
     printf '\e[0;34mCompile "%s"...\e[0m\n' "$f"
     printf '\e[0;33m[HTML] Compile to HTML...\e[0m\n'
