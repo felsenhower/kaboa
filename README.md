@@ -9,6 +9,16 @@ kaboa is a Markdown extension for hacking cooking recipes that is inspired by [C
 
 [^smutje]: Smutje was a cooking recipe language in the ancient times of the internet.
 
+## Installation
+
+You can install the kaboa CLI via `uv` or `pip`:
+
+```shell
+$ uv tool install kaboa
+# or:
+$ pip install kaboa
+```
+
 ## Usage
 
 A simple kaboa recipe looks like this:
@@ -21,14 +31,6 @@ Boil @{water = 500:ml}.
 Add @noodles and @{spice mix}.
 
 Cook for 4 minutes.
-```
-
-You can install the kaboa CLI via `uv` or `pip`:
-
-```shell
-$ uv tool install kaboa
-# or:
-$ pip install kaboa
 ```
 
 Recipes can be compiled to HTML or Markdown via `kaboa compile`, or pretty-printed to the terminal with `kaboa show`.
@@ -54,3 +56,9 @@ For more information:
 - Run `kaboa --help`
 - Visit the [GitHub repo](https://github.com/felsenhower/kaboa)
 - Read the [documentation](https://felsenhower.github.io/kaboa/)
+
+## Visual Studio Code Extension
+
+There is also a [VSCode Extension](https://marketplace.visualstudio.com/items?itemName=felsenhower.kaboa) that is available on the Marketplace.
+
+It supports syntax highlighting and warnings / errors via the `kaboa lsp`. The latter requires `kaboa` to be installed (see [Installation](#installation)).
