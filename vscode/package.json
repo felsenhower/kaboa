@@ -45,6 +45,49 @@
         }
       }
     ],
+    "commands": [
+      {
+        "command": "kaboa.openPreview",
+        "title": "Open Preview",
+        "category": "Kaboa"
+      },
+      {
+        "command": "kaboa.openPreviewToSide",
+        "title": "Open Preview to the Side",
+        "category": "Kaboa",
+        "icon": "$(open-preview)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "kaboa.openPreviewToSide",
+          "when": "editorLangId == kaboa",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        { "command": "kaboa.openPreview", "when": "editorLangId == kaboa" },
+        {
+          "command": "kaboa.openPreviewToSide",
+          "when": "editorLangId == kaboa"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "kaboa.openPreview",
+        "key": "ctrl+shift+v",
+        "mac": "cmd+shift+v",
+        "when": "editorLangId == kaboa"
+      },
+      {
+        "command": "kaboa.openPreviewToSide",
+        "key": "ctrl+k v",
+        "mac": "cmd+k v",
+        "when": "editorLangId == kaboa"
+      }
+    ],
     "configuration": {
       "title": "Kaboa",
       "properties": {
@@ -53,6 +96,17 @@
           "items": { "type": "string" },
           "default": ["kaboa", "lsp"],
           "markdownDescription": "Command that starts the Kaboa language server: the executable followed by its arguments. Reload the window after changing it."
+        },
+        "kaboa.compile.command": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["kaboa", "compile"],
+          "markdownDescription": "Command that compiles a recipe, used by the preview and by `#kaboa.compile.onSave#`: the executable followed by its arguments. The extension adds `-f html` and the input and output."
+        },
+        "kaboa.compile.onSave": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Write the HTML next to the recipe, with the same name and the extension `.html`, whenever the recipe is saved."
         }
       }
     },

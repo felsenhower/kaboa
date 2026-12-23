@@ -1,9 +1,12 @@
 const vscode = require("vscode");
 const { LanguageClient } = require("vscode-languageclient/node");
+const { activatePreview } = require("./preview");
 
 let client;
 
-function activate() {
+function activate(context) {
+  activatePreview(context);
+
   const [command, ...args] = vscode.workspace
     .getConfiguration("kaboa")
     .get("server.command");
