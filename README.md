@@ -61,3 +61,15 @@ For more information:
 There is also a [VSCode Extension](https://marketplace.visualstudio.com/items?itemName=felsenhower.kaboa) that is available on the Marketplace.
 
 It supports syntax highlighting and warnings / errors via the kaboa lsp. The latter requires `kaboa` to be installed (see [Installation](#installation)).
+
+## Changelog
+
+### Upcoming
+
+- Add `kaboa config` to dump configuration.
+- Add live preview to the VS Code extension.
+- Add Sublime syntax file.
+
+### 0.1.0
+
+- Initial release.
