@@ -354,6 +354,7 @@ def render_html(recipe: Recipe, *, config: Config | None = None) -> str:
     extensions = comrak.ExtensionOptions()
     extensions.table = True
     extensions.strikethrough = True
+    extensions.footnotes = True
     options = comrak.RenderOptions()
     options.unsafe_ = True
     body = comrak.render_markdown(
