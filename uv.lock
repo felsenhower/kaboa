@@ -144,13 +144,16 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "kaboa-pygments" },
     { name = "pytest" },
     { name = "ruff" },
     { name = "ty" },
 ]
 docs = [
+    { name = "kaboa-pygments" },
     { name = "mkdocs" },
     { name = "mkdocstrings", extra = ["python"] },
+    { name = "pymdown-extensions" },
 ]
 
 [package.metadata]
@@ -165,14 +168,28 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "kaboa-pygments", editable = "syntax/pygments" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.7" },
     { name = "ty", specifier = ">=1.4.0" },
 ]
 docs = [
+    { name = "kaboa-pygments", editable = "syntax/pygments" },
     { name = "mkdocs", specifier = ">=1.6,<2" },
     { name = "mkdocstrings", extras = ["python"], specifier = ">=1.0.8" },
+    { name = "pymdown-extensions", specifier = ">=10.0" },
 ]
+
+[[package]]
+name = "kaboa-pygments"
+version = "0.1.0"
+source = { editable = "syntax/pygments" }
+dependencies = [
+    { name = "pygments" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pygments", specifier = ">=2.18.0" }]
 
 [[package]]
 name = "lsprotocol"

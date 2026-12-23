@@ -2,7 +2,7 @@
 
 Kaboa is a Markdown extension for hacking cooking recipes.
 
-```
+```kaboa
 # Instant Ramen
 
 Boil @{water = 500:ml}.

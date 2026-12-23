@@ -1,0 +1,23 @@
+[project]
+name = "kaboa-pygments"
+version = "0.1.0"
+description = "A Pygments lexer for Kaboa recipes"
+license = "MIT"
+authors = [
+    { name = "Ruben Felgenhauer", email = "Ruben.Felgenhauer@posteo.de" }
+]
+requires-python = ">=3.10"
+dependencies = [
+    "pygments>=2.18.0",
+]
+
+[project.entry-points."pygments.lexers"]
+kaboa = "kaboa_pygments:KaboaLexer"
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14.0"]
+build-backend = "uv_build"
+
+[project.urls]
+"Source" = "https://github.com/felsenhower/kaboa"
+"Issue tracker" = "https://github.com/felsenhower/kaboa/issues"

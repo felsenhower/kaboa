@@ -6,6 +6,8 @@ repo_name: felsenhower/kaboa
 
 theme:
   name: readthedocs
+  # Code is highlighted by Pygments (pymdownx.highlight), which knows Kaboa.
+  highlightjs: false
 
 nav:
   - Home: index.md
@@ -28,5 +30,9 @@ plugins:
 
 markdown_extensions:
   - admonition
+  - pymdownx.highlight:
+      noclasses: true
+      pygments_style: friendly
+  - pymdownx.superfences
   - toc:
       permalink: true
