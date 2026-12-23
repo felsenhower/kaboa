@@ -2,19 +2,107 @@
 
 import difflib
 import re
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import field, fields
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, get_type_hints
 
 import yaml
+from pydantic import (
+    AfterValidator,
+    BeforeValidator,
+    ConfigDict,
+    RootModel,
+    ValidationError,
+)
+from pydantic.dataclasses import dataclass
+from pydantic_core import ErrorDetails, PydanticCustomError
+from pydantic_yaml import parse_yaml_raw_as, to_yaml_str
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 from kaboa.errors import KaboaSyntaxError
 
 CONFIG_NAME = "kaboa.yaml"
 
+# Hex, named and functional colors; anything else could break out of the stylesheet.
+_COLOR = re.compile(
+    r"#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\([\w\s.,%/+-]*\)"
+)
+_NULL = "tag:yaml.org,2002:null"
 
-@dataclass(frozen=True)
+
+def _invalid(message: str, label: str, help: str | None = None) -> PydanticCustomError:
+    """An error that is shown as `message`, pointing at the value with `label`."""
+    return PydanticCustomError(
+        "kaboa", "{label}", {"message": message, "label": label, "help": help}
+    )
+
+
+def _no_value_means_empty(value: Any) -> Any:
+    """A section or mapping without a value, like `labels:`, keeps its defaults."""
+    return {} if value is None else value
+
+
+def _no_value_means_no_patterns(value: Any) -> Any:
+    return () if value is None else value
+
+
+def _check_pattern(pattern: str) -> str:
+    try:
+        re.compile(pattern)
+    except re.error as error:
+        raise _invalid(
+            "invalid pattern",
+            error.msg,
+            "patterns are regular expressions that must match a whole key",
+        ) from None
+    return pattern
+
+
+def _check_template(text: str) -> str:
+    if "{name}" not in text:
+        raise _invalid(
+            "invalid template",
+            "the template must contain `{name}`",
+            "`{name}` is replaced by the element's text, e.g. `**{name}**`",
+        )
+    return text
+
+
+def _check_color(text: str) -> str:
+    text = text.strip()
+    if not _COLOR.fullmatch(text):
+        raise _invalid(
+            "invalid color",
+            "not a CSS color",
+            "use a color like `#9a6700`, `rebeccapurple` or `rgb(10 20 30)`",
+        )
+    return text
+
+
+def _check_css(text: str) -> str:
+    if re.search(r"</style", text, re.IGNORECASE):
+        raise _invalid("invalid css", "this would end the stylesheet early")
+    return text
+
+
+# A regular expression that must match a whole key.
+_Pattern = Annotated[str, AfterValidator(_check_pattern)]
+_Patterns = Annotated[
+    tuple[_Pattern, ...], BeforeValidator(_no_value_means_no_patterns)
+]
+_Translations = Annotated[dict[str, str], BeforeValidator(_no_value_means_empty)]
+# `{name}` stands for the element's text.
+_Template = Annotated[str, AfterValidator(_check_template)]
+_Color = Annotated[str, AfterValidator(_check_color)]
+# Appended to the default stylesheet.
+_Css = Annotated[str, AfterValidator(_check_css)]
+
+_MODEL = ConfigDict(extra="forbid", coerce_numbers_to_str=True)
+
+
+@dataclass(frozen=True, config=_MODEL)
 class Labels:
     """Natural language labels for various terms in compiled recipes."""
 
@@ -27,63 +115,64 @@ class Labels:
     approximate: str = "ca."
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, config=_MODEL)
 class MarkdownConfig:
     """Template strings for Markdown formatting."""
 
-    # `{name}` stands for the element's text.
-    ingredient: str = "**{name}**"
-    cookware: str = "*{name}*"
+    ingredient: _Template = "**{name}**"
+    cookware: _Template = "*{name}*"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, config=_MODEL)
+class HtmlColors:
+    """CSS colors for the elements of a recipe."""
+
+    ingredient: _Color = r"hsl(30deg 100% 45%)"
+    cookware: _Color = r"hsl(190deg 100% 30%)"
+
+
+@dataclass(frozen=True, config=_MODEL)
 class HtmlConfig:
     """Style configuration for HTML output."""
 
-    ingredient_color: str = r"hsl(30deg 100% 45%)"
-    cookware_color: str = r"hsl(190deg 100% 30%)"
-    # Appended to the default stylesheet.
-    css: str = ""
+    colors: Annotated[HtmlColors, BeforeValidator(_no_value_means_empty)] = field(
+        default_factory=HtmlColors
+    )
+    css: _Css = ""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, config=_MODEL)
 class MetadataConfig:
     """Configuration for metadata handling in kaboa."""
 
     # allowlist and denylist for frontmatter keys.
     # the content is regular expressions that must match the whole key.
-    allow: tuple[str, ...] = (".*",)
-    deny: tuple[str, ...] = ()
+    allow: _Patterns = (".*",)
+    deny: _Patterns = ()
     # Shown instead of a key; any key can have one.
-    labels: dict[str, str] = field(default_factory=dict)
+    labels: _Translations = field(default_factory=dict)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, config=_MODEL)
 class Config:
     """Configuration for Kaboa, including labels, metadata, and formatting options."""
 
-    labels: Labels = field(default_factory=Labels)
-    metadata: MetadataConfig = field(default_factory=MetadataConfig)
-    markdown: MarkdownConfig = field(default_factory=MarkdownConfig)
-    html: HtmlConfig = field(default_factory=HtmlConfig)
+    labels: Annotated[Labels, BeforeValidator(_no_value_means_empty)] = field(
+        default_factory=Labels
+    )
+    metadata: Annotated[MetadataConfig, BeforeValidator(_no_value_means_empty)] = field(
+        default_factory=MetadataConfig
+    )
+    markdown: Annotated[MarkdownConfig, BeforeValidator(_no_value_means_empty)] = field(
+        default_factory=MarkdownConfig
+    )
+    html: Annotated[HtmlConfig, BeforeValidator(_no_value_means_empty)] = field(
+        default_factory=HtmlConfig
+    )
 
 
-# Nested mappings are sections; strings name the validator of a value.
-_SCHEMA: dict[str, Any] = {
-    "labels": {field.name: "string" for field in fields(Labels)},
-    "metadata": {"allow": "patterns", "deny": "patterns", "labels": "translations"},
-    "markdown": {"ingredient": "template", "cookware": "template"},
-    "html": {
-        "colors": {"ingredient": "color", "cookware": "color"},
-        "css": "css",
-    },
-}
-
-# Hex, named and functional colors; anything else could break out of the stylesheet.
-_COLOR = re.compile(
-    r"#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\([\w\s.,%/+-]*\)"
-)
-_NULL = "tag:yaml.org,2002:null"
+# pydantic-yaml reads and writes models, so the dataclass goes in a model.
+_Document = RootModel[Config]
 
 
 def find_config(start: Path) -> Path | None:
@@ -95,149 +184,116 @@ def find_config(start: Path) -> Path | None:
     return None
 
 
-class _Reader:
-    def __init__(self, source: str, path: str | None) -> None:
-        self.source = source
-        self.path = path
+def dump_config(config: Config) -> str:
+    """The configuration as the YAML of a `kaboa.yaml`."""
+    writer = YAML(typ="safe", pure=True)
+    # Keep the order of the fields instead of sorting the keys.
+    writer.sort_base_mapping_type_on_output = False
+    return to_yaml_str(_Document(config), custom_yaml_writer=writer)
 
-    def error(
-        self, message: str, node: Node, label: str, help: str | None = None
-    ) -> KaboaSyntaxError:
-        start = node.start_mark.index
-        span = (start, max(node.end_mark.index, start + 1))
-        return KaboaSyntaxError(
-            message, self.source, span, label, path=self.path, help=help
-        )
 
-    def read(self, node: Node, schema: dict[str, Any], where: str) -> dict[str, Any]:
-        if isinstance(node, ScalarNode) and node.tag == _NULL:
-            return {}
-        if not isinstance(node, MappingNode):
-            raise self.error(
-                "expected a mapping", node, f"`{where}` holds nested options"
-            )
-        result: dict[str, Any] = {}
-        for key_node, value_node in node.value:
-            key = key_node.value if isinstance(key_node, ScalarNode) else None
-            if key not in schema:
-                raise self._unknown_key(key_node, key, schema)
-            entry = schema[key]
-            if isinstance(entry, dict):
-                result[key] = self.read(value_node, entry, key)
+def _node_at(root: Node, loc: tuple[str | int, ...]) -> tuple[Node, Node | None]:
+    """The YAML node at a location, and the key node that names it.
+
+    Stops at the last node that exists if the location goes further.
+    """
+    node, key = root, None
+    for part in loc:
+        if isinstance(node, MappingNode):
+            for key_node, value_node in node.value:
+                if isinstance(key_node, ScalarNode) and key_node.value == str(part):
+                    node, key = value_node, key_node
+                    break
             else:
-                result[key] = getattr(self, f"_{entry}")(value_node)
-        return result
+                break
+        elif isinstance(node, SequenceNode) and isinstance(part, int):
+            if part >= len(node.value):
+                break
+            node, key = node.value[part], None
+        else:
+            break
+    return node, key
 
-    def _unknown_key(
-        self, node: Node, key: Any, schema: dict[str, Any]
-    ) -> KaboaSyntaxError:
-        known = ", ".join(f"`{name}`" for name in schema)
-        guess = difflib.get_close_matches(str(key), schema, n=1)
-        help = f"did you mean `{guess[0]}`?" if guess else f"expected one of {known}"
-        return self.error(f"unknown option `{key}`", node, "not a known option", help)
 
-    def _string(self, node: Node) -> str:
-        if not isinstance(node, ScalarNode) or node.tag == _NULL:
-            raise self.error("expected a string", node, "this is not a string")
-        return node.value
+def _known_options(loc: tuple[str | int, ...]) -> list[str]:
+    """The names of the options in the section at `loc`."""
+    section: Any = Config
+    for part in loc:
+        section = get_type_hints(section)[str(part)]
+    return [option.name for option in fields(section)]
 
-    def _patterns(self, node: Node) -> tuple[str, ...]:
-        if isinstance(node, ScalarNode) and node.tag == _NULL:
-            return ()
-        if not isinstance(node, SequenceNode):
-            raise self.error(
+
+def _explain(error: ErrorDetails) -> tuple[str, str, str | None]:
+    """The message, label and help for an error of the model."""
+    loc = error["loc"]
+    match error["type"]:
+        case "kaboa":
+            context = error["ctx"]
+            return context["message"], error["msg"], context["help"]
+        case "unexpected_keyword_argument":
+            known = _known_options(loc[:-1])
+            guess = difflib.get_close_matches(str(loc[-1]), known, n=1)
+            help = (
+                f"did you mean `{guess[0]}`?"
+                if guess
+                else "expected one of " + ", ".join(f"`{name}`" for name in known)
+            )
+            return f"unknown option `{loc[-1]}`", "not a known option", help
+        case "dataclass_type":
+            where = loc[-1] if loc else "configuration"
+            return "expected a mapping", f"`{where}` holds nested options", None
+        case "dict_type":
+            return "expected a mapping", "this should map keys to their labels", None
+        case "string_type":
+            return "expected a string", "this is not a string", None
+        case "tuple_type":
+            return (
                 "expected a list",
-                node,
                 "this is not a list of patterns",
                 'write a list, e.g. `["servings", "time.*"]`',
             )
-        patterns = []
-        for item in node.value:
-            pattern = self._string(item)
-            try:
-                re.compile(pattern)
-            except re.error as error:
-                raise self.error(
-                    "invalid pattern",
-                    item,
-                    error.msg,
-                    "patterns are regular expressions that must match a whole key",
-                ) from None
-            patterns.append(pattern)
-        return tuple(patterns)
+    return "invalid value", error["msg"], None
 
-    def _translations(self, node: Node) -> dict[str, str]:
-        if isinstance(node, ScalarNode) and node.tag == _NULL:
-            return {}
-        if not isinstance(node, MappingNode):
-            raise self.error(
-                "expected a mapping", node, "this should map keys to their labels"
-            )
-        return {self._string(key): self._string(value) for key, value in node.value}
 
-    def _template(self, node: Node) -> str:
-        text = self._string(node)
-        if "{name}" not in text:
-            raise self.error(
-                "invalid template",
-                node,
-                "the template must contain `{name}`",
-                "`{name}` is replaced by the element's text, e.g. `**{name}**`",
-            )
-        return text
+def _diagnose(
+    errors: list[ErrorDetails], root: Node, source: str, path: str
+) -> KaboaSyntaxError:
+    """Show the first of the errors in the file, like the parser does."""
+    found = []
+    for error in errors:
+        node, key = _node_at(root, error["loc"])
+        if error["type"] == "unexpected_keyword_argument" and key is not None:
+            node = key
+        found.append((node.start_mark.index, node, error))
+    start, node, error = min(found, key=lambda item: item[0])
+    message, label, help = _explain(error)
+    span = (start, max(node.end_mark.index, start + 1))
+    return KaboaSyntaxError(message, source, span, label, path=path, help=help)
 
-    def _color(self, node: Node) -> str:
-        text = self._string(node).strip()
-        if not _COLOR.fullmatch(text):
-            raise self.error(
-                "invalid color",
-                node,
-                "not a CSS color",
-                "use a color like `#9a6700`, `rebeccapurple` or `rgb(10 20 30)`",
-            )
-        return text
 
-    def _css(self, node: Node) -> str:
-        text = self._string(node)
-        if re.search(r"</style", text, re.IGNORECASE):
-            raise self.error("invalid css", node, "this would end the stylesheet early")
-        return text
+def _invalid_yaml(source: str, error: Exception, path: str) -> KaboaSyntaxError:
+    mark = getattr(error, "problem_mark", None)
+    at = min(mark.index if mark else 0, max(len(source.rstrip()) - 1, 0))
+    problem = getattr(error, "problem", None) or str(error)
+    label = problem.splitlines()[0] if problem else "invalid YAML"
+    return KaboaSyntaxError(
+        "invalid YAML in configuration", source, (at, at + 1), label, path=path
+    )
 
 
 def load_config(path: Path) -> Config:
     """Read a configuration file; raises `KaboaSyntaxError` if it is invalid."""
     source = path.read_text(encoding="utf-8")
-    reader = _Reader(source, str(path))
+    # The nodes know where each value is, which the model errors point to.
     try:
         root = yaml.compose(source)
-    except yaml.YAMLError as exc:
-        mark = getattr(exc, "problem_mark", None)
-        at = min(mark.index if mark else 0, max(len(source.rstrip()) - 1, 0))
-        problem = getattr(exc, "problem", None) or str(exc)
-        label = problem.splitlines()[0] if problem else "invalid YAML"
-        raise KaboaSyntaxError(
-            "invalid YAML in configuration",
-            source,
-            (at, at + 1),
-            label,
-            path=str(path),
-        ) from None
-    if root is None:
+    except yaml.YAMLError as error:
+        raise _invalid_yaml(source, error, str(path)) from None
+    if root is None or (isinstance(root, ScalarNode) and root.tag == _NULL):
         return Config()
-
-    data = reader.read(root, _SCHEMA, "configuration")
-    html = data.get("html", {})
-    colors = html.get("colors", {})
-    overrides = {
-        "css": html.get("css"),
-        "ingredient_color": colors.get("ingredient"),
-        "cookware_color": colors.get("cookware"),
-    }
-    return Config(
-        labels=replace(Labels(), **data.get("labels", {})),
-        metadata=replace(MetadataConfig(), **data.get("metadata", {})),
-        markdown=replace(MarkdownConfig(), **data.get("markdown", {})),
-        html=replace(
-            HtmlConfig(), **{k: v for k, v in overrides.items() if v is not None}
-        ),
-    )
+    try:
+        return parse_yaml_raw_as(_Document, source).root
+    except YAMLError as error:
+        raise _invalid_yaml(source, error, str(path)) from None
+    except ValidationError as error:
+        raise _diagnose(error.errors(), root, source, str(path)) from None

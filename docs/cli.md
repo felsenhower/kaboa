@@ -39,10 +39,38 @@ $ kaboa check recipe.kb
 
 Start the language server. Editors start it themselves; see [Installation](installation.md#editor-support).
 
+## `kaboa config`
+
+Print the current config as yaml. Can be used with `--default` to get the default config.
+
 ## Configuration
 
 `show` and `compile` read the nearest `kaboa.yaml` above the recipe. Pass another file with `-c/--config`.
 
 For documentation on `kaboa.yaml`, please refer to the [API specifiction](../api/#kaboa.config).
 
+This is the default configuration dumped by `kaboa config --default`:
 
+```yaml
+labels:
+  ingredients: Ingredients
+  cookware: Cookware
+  steps: Steps
+  ingredient: Ingredient
+  amount: Amount
+  used_in: Steps
+  approximate: ca.
+metadata:
+  allow:
+  - .*
+  deny: []
+  labels: {}
+markdown:
+  ingredient: '**{name}**'
+  cookware: '*{name}*'
+html:
+  colors:
+    ingredient: hsl(30deg 100% 45%)
+    cookware: hsl(190deg 100% 30%)
+  css: ''
+```

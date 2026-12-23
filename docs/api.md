@@ -6,5 +6,5 @@
 
 ::: kaboa.config
     options:
-      members: [Config, Labels, MarkdownConfig, HtmlConfig, MetadataConfig]
+      members: [Config, Labels, MarkdownConfig, HtmlConfig, HtmlColors, MetadataConfig]
       show_source: true

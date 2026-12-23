@@ -6,9 +6,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-import yaml
-
-from kaboa.config import Config, find_config, load_config
+from kaboa.config import Config, dump_config, find_config, load_config
 from kaboa.errors import KaboaSyntaxError, use_color
 from kaboa.parser import Recipe, parse
 from kaboa.render import render_html, render_markdown
@@ -107,14 +105,12 @@ def _compile(
 
 
 def _config(config_path: Path | None, default: bool) -> None:
-    # TODO: Currently this spams `!!python/object` lines.
-    # We should fix this.
     if default:
-        print(yaml.dump(Config()))
+        print(dump_config(Config()), end="")
         return
     directory = Path.cwd()
     config = _get_config(directory, config_path)
-    print(yaml.dump(config))
+    print(dump_config(config), end="")
 
 
 def _lsp() -> None:

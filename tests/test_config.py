@@ -3,9 +3,11 @@ import pytest
 import kaboa
 from kaboa.config import (
     Config,
+    HtmlColors,
     HtmlConfig,
     Labels,
     MarkdownConfig,
+    dump_config,
     find_config,
     load_config,
 )
@@ -64,7 +66,7 @@ def test_full_config(tmp_path):
         ),
         markdown=MarkdownConfig("__{name}__", "_{name}_"),
         html=HtmlConfig(
-            "#aa0000", "rgb(0 0 200)", "body {\n  background: #fffaf0;\n}\n"
+            HtmlColors("#aa0000", "rgb(0 0 200)"), "body {\n  background: #fffaf0;\n}\n"
         ),
     )
 
@@ -73,6 +75,28 @@ def test_partial_config_keeps_other_defaults(tmp_path):
     config = load_config(write(tmp_path, "labels:\n  steps: Schritte\n"))
     assert config.labels == Labels(steps="Schritte")
     assert config.html == HtmlConfig()
+
+
+def test_numbers_are_strings_too(tmp_path):
+    config = load_config(write(tmp_path, "labels:\n  amount: 5\n"))
+    assert config.labels.amount == "5"
+
+
+def test_the_dumped_config_is_a_config_file(tmp_path):
+    assert dump_config(Config()).startswith("labels:\n  ingredients: Ingredients\n")
+    assert "!!python" not in dump_config(Config())
+    config = load_config(write(tmp_path, FULL))
+    assert load_config(write(tmp_path, dump_config(config), "dumped.yaml")) == config
+
+
+def test_cli_config_prints_the_configuration(tmp_path, monkeypatch, capsys):
+    path = write(tmp_path, "labels:\n  steps: Schritte\n")
+    run(monkeypatch, "config", "-c", path)
+    shown = capsys.readouterr().out
+    assert "  steps: Schritte\n" in shown
+    assert load_config(write(tmp_path, shown, "shown.yaml")).labels.steps == "Schritte"
+    run(monkeypatch, "config", "--default")
+    assert capsys.readouterr().out == dump_config(Config())
 
 
 def test_find_config_walks_up(tmp_path):

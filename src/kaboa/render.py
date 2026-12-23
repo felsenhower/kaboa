@@ -367,8 +367,8 @@ def render_html(recipe: Recipe, *, config: Config | None = None) -> str:
     )
     colors = (
         ":root {"
-        f"--kaboa-ingredient: {config.html.ingredient_color};\n"
-        f"--kaboa-cookware: {config.html.cookware_color};\n"
+        f"--kaboa-ingredient: {config.html.colors.ingredient};\n"
+        f"--kaboa-cookware: {config.html.colors.cookware};\n"
         "--kaboa-ingredient-bg: rgb(from var(--kaboa-ingredient) r g b / 12%);\n"
         "--kaboa-cookware-bg: rgb(from var(--kaboa-cookware) r g b / 12%);\n"
         "}\n"
