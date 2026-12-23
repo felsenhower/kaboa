@@ -17,6 +17,7 @@ CONFIG_NAME = "kaboa.yaml"
 @dataclass(frozen=True)
 class Labels:
     """Natural language labels for various terms in compiled recipes."""
+
     ingredients: str = "Ingredients"
     cookware: str = "Cookware"
     steps: str = "Steps"
@@ -29,6 +30,7 @@ class Labels:
 @dataclass(frozen=True)
 class MarkdownConfig:
     """Template strings for Markdown formatting."""
+
     # `{name}` stands for the element's text.
     ingredient: str = "**{name}**"
     cookware: str = "*{name}*"
@@ -37,6 +39,7 @@ class MarkdownConfig:
 @dataclass(frozen=True)
 class HtmlConfig:
     """Style configuration for HTML output."""
+
     ingredient_color: str = r"hsl(30deg 100% 45%)"
     cookware_color: str = r"hsl(190deg 100% 30%)"
     # Appended to the default stylesheet.
@@ -46,6 +49,7 @@ class HtmlConfig:
 @dataclass(frozen=True)
 class MetadataConfig:
     """Configuration for metadata handling in kaboa."""
+
     # allowlist and denylist for frontmatter keys.
     # the content is regular expressions that must match the whole key.
     allow: tuple[str, ...] = (".*",)
@@ -57,6 +61,7 @@ class MetadataConfig:
 @dataclass(frozen=True)
 class Config:
     """Configuration for Kaboa, including labels, metadata, and formatting options."""
+
     labels: Labels = field(default_factory=Labels)
     metadata: MetadataConfig = field(default_factory=MetadataConfig)
     markdown: MarkdownConfig = field(default_factory=MarkdownConfig)
