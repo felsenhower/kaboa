@@ -6,8 +6,13 @@ Instead, kaboa is an *extension* to Markdown.
 
 The distinction is important, because
 
-1. there is no grammar that is used to parse entire kaboa files, and...
-1. because of the above, you can use whatever Markdown variant you please with kaboa.
+1. there is no grammar that is used to parse entire kaboa files[^grammar], and...
+1. because of the above, you can use whatever Markdown variant you please with kaboa[^markdown].
+
+[^grammar]: There are of course grammars for parsing the individual kaboa elements (ingredients, cookware, ...), but the kaboa parser only determines their source span and does not care about any Markdown that surrounds them. There is however a canonical Markdown dialect[^markdown].
+
+[^markdown]: The canonical Markdown dialects of kaboa are [GitHub Flavored Markdown](https://github.github.com/gfm/) or simply [Commonmark](https://spec.commonmark.org/0.31.2/). That is because we use [comrak](https://github.com/kivikakk/comrak) to compile Markdown to HTML, so when you're targeting HTML output, only Markdown that comrak understands is supported.
+The Visual Studio Code plugin and sublime syntax also make some assumptions about the Markdown dialect, but this is only visual.
 
 Kaboa recipes are made up from [steps](#steps) that contain Markdown, [ingredients](#ingredients), and [cookware](#cookware).
 

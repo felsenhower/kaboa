@@ -13,7 +13,7 @@ Cook for 4 minutes.
 ```
 
 - [Installation](installation.md)
-- [Syntax specification](syntax.md)
+- [Syntax](syntax.md)
 - [CLI usage](cli.md)
 - [API specification](api.md)
 - [Tips and Tricks](tips.md)
