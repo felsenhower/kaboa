@@ -1,0 +1,623 @@
+%YAML 1.2
+---
+# Kaboa is a Markdown extension. This syntax is self-contained: a compact Markdown
+# core (with the scopes of Sublime's Markdown syntax) plus the Kaboa elements.
+# It neither extends nor includes another syntax, so that it also loads where
+# other syntaxes are not available, such as typst's `raw(syntaxes: ...)`.
+name: Kaboa
+scope: text.html.markdown.kaboa
+version: 2
+
+file_extensions:
+  - kb
+  - kaboa
+
+variables:
+  # Not after a word character (e-mail addresses, `&#39;`) or a backslash (escape).
+  kaboa_start: '(?<![\w&\\])'
+  kaboa_identifier: '[^\W\d]\w*'
+
+contexts:
+
+###[ DOCUMENT ]################################################################
+
+  # Only the first line can open front matter.
+  main:
+    - match: '^(---)[ \t]*$\n?'
+      captures:
+        1: punctuation.section.frontmatter.begin.markdown
+      set: [markdown, frontmatter]
+    - match: ''
+      set: markdown
+
+  frontmatter:
+    - meta_content_scope: meta.frontmatter.markdown
+    - match: '^(---|\.{3})[ \t]*$\n?'
+      captures:
+        1: punctuation.section.frontmatter.end.markdown
+      pop: 1
+    - match: '^([\w.-]+)(:)'
+      captures:
+        1: entity.name.tag.yaml
+        2: punctuation.separator.key-value.yaml
+    - match: '(?:^|\s)#.*$'
+      scope: comment.line.number-sign.yaml
+    - match: '^[ \t]*(-)(?=\s)'
+      captures:
+        1: punctuation.definition.block.sequence.item.yaml
+    - match: '"(?:[^"\\]|\\.)*"'
+      scope: string.quoted.double.yaml
+    - match: '''[^'']*'''
+      scope: string.quoted.single.yaml
+    - match: '\b(?:true|false|null)\b'
+      scope: constant.language.yaml
+    - match: '(?<![\w.-])-?\d+(?:\.\d+)?(?![\w.-])'
+      scope: constant.numeric.yaml
+
+###[ BLOCKS ]##################################################################
+
+  markdown:
+    - include: fenced-code-blocks
+    - include: html-blocks
+    - include: kaboa-declaration
+    - include: tables
+    - include: thematic-breaks
+    - include: atx-headings
+    - include: block-quotes
+    - include: footnote-definitions
+    - include: reference-definitions
+    - include: admonitions
+    - include: fenced-divs
+    - include: list-items
+    - include: inline
+
+  fenced-code-blocks:
+    - match: '^[ \t]*(`{3,})[ \t]*([^\s`]*)[^\n]*$\n?'
+      scope: meta.code-fence.definition.begin.markdown-gfm
+      captures:
+        1: punctuation.definition.raw.code-fence.begin.markdown
+        2: constant.other.language-name.markdown
+      push: fenced-code-backticks
+    - match: '^[ \t]*(~{3,})[ \t]*([^\s~]*)[^\n]*$\n?'
+      scope: meta.code-fence.definition.begin.markdown-gfm
+      captures:
+        1: punctuation.definition.raw.code-fence.begin.markdown
+        2: constant.other.language-name.markdown
+      push: fenced-code-tildes
+
+  fenced-code-backticks:
+    - meta_content_scope: markup.raw.code-fence.markdown-gfm
+    - match: '^[ \t]*(`{3,})[ \t]*$\n?'
+      scope: meta.code-fence.definition.end.markdown-gfm
+      captures:
+        1: punctuation.definition.raw.code-fence.end.markdown
+      pop: 1
+
+  fenced-code-tildes:
+    - meta_content_scope: markup.raw.code-fence.markdown-gfm
+    - match: '^[ \t]*(~{3,})[ \t]*$\n?'
+      scope: meta.code-fence.definition.end.markdown-gfm
+      captures:
+        1: punctuation.definition.raw.code-fence.end.markdown
+      pop: 1
+
+  thematic-breaks:
+    - match: '^[ ]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$\n?'
+      scope: meta.separator.thematic-break.markdown
+      captures:
+        1: punctuation.definition.thematic-break.markdown
+
+  atx-headings:
+    - match: '^[ ]{0,3}(#{1,6})(?:[ \t]+|$)'
+      captures:
+        1: punctuation.definition.heading.begin.markdown
+      push: atx-heading
+
+  atx-heading:
+    - meta_scope: markup.heading.markdown
+    - meta_content_scope: entity.name.section.markdown
+    - match: '(?:[ \t]+(#+))?[ \t]*$\n?'
+      captures:
+        1: punctuation.definition.heading.end.markdown
+      pop: 1
+    - include: inline
+
+  block-quotes:
+    - match: '^[ \t]{0,3}(>)[ ]?[ \t]{0,3}((\[)!NOTE(\]))'
+      captures:
+        1: punctuation.definition.blockquote.markdown
+        2: markup.heading.alert.note.markdown
+        3: punctuation.definition.heading.begin.markdown
+        4: punctuation.definition.heading.end.markdown
+    - match: '^[ \t]{0,3}(>)[ ]?[ \t]{0,3}((\[)!TIP(\]))'
+      captures:
+        1: punctuation.definition.blockquote.markdown
+        2: markup.heading.alert.tip.markdown
+        3: punctuation.definition.heading.begin.markdown
+        4: punctuation.definition.heading.end.markdown
+    - match: '^[ \t]{0,3}(>)[ ]?[ \t]{0,3}((\[)!IMPORTANT(\]))'
+      captures:
+        1: punctuation.definition.blockquote.markdown
+        2: markup.heading.alert.important.markdown
+        3: punctuation.definition.heading.begin.markdown
+        4: punctuation.definition.heading.end.markdown
+    - match: '^[ \t]{0,3}(>)[ ]?[ \t]{0,3}((\[)!WARNING(\]))'
+      captures:
+        1: punctuation.definition.blockquote.markdown
+        2: markup.heading.alert.warning.markdown
+        3: punctuation.definition.heading.begin.markdown
+        4: punctuation.definition.heading.end.markdown
+    - match: '^[ \t]{0,3}(>)[ ]?[ \t]{0,3}((\[)!CAUTION(\]))'
+      captures:
+        1: punctuation.definition.blockquote.markdown
+        2: markup.heading.alert.caution.markdown
+        3: punctuation.definition.heading.begin.markdown
+        4: punctuation.definition.heading.end.markdown
+    - match: '^[ \t]{0,3}(?:>[ ]?)+'
+      scope: punctuation.definition.blockquote.markdown
+
+  list-items:
+    - match: '^[ \t]*([*+-])(?=[ \t])'
+      captures:
+        1: markup.list.unnumbered.bullet.markdown punctuation.definition.list_item.markdown
+    - match: '^[ \t]*(\d{1,9}[.)])(?=[ \t])'
+      captures:
+        1: markup.list.numbered.bullet.markdown punctuation.definition.list_item.markdown
+
+  # A header row is only recognized with a leading pipe, as the next line is not visible.
+  tables:
+    - match: '^(?=[ ]{0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$)(?=[^|\n]*\|)'
+      push: table-separator
+    - match: '^[ ]{0,3}(?=\|)'
+      push: table-header-row
+
+  table-header-row:
+    - meta_scope: meta.table.header.markdown-gfm
+    - match: '$'
+      pop: 1
+    - match: '\|'
+      scope: punctuation.separator.table-cell.markdown
+    - include: inline
+
+  table-separator:
+    - meta_scope: meta.table.header-separator.markdown-gfm
+    - match: '-+'
+      scope: punctuation.section.table-header.markdown
+    - match: ':'
+      scope: punctuation.definition.table-cell-alignment.markdown
+    - match: '\|'
+      scope: punctuation.separator.table-cell.markdown
+    - match: '$\n?'
+      set: table-body
+
+  table-body:
+    - meta_content_scope: meta.table.markdown-gfm
+    - match: '^(?=[ \t]*$|[ ]{0,3}(?:>|#{1,6}(?:[ \t]|$)|`{3,}|~{3,}))'
+      pop: 1
+    - match: '\|'
+      scope: punctuation.separator.table-cell.markdown
+    - include: inline
+
+  footnote-definitions:
+    - match: '^[ ]{0,3}(\[)(\^[^\]\s]+)(\])(:)'
+      scope: meta.link.reference.def.footnote.markdown-extra
+      captures:
+        1: punctuation.definition.reference.begin.markdown
+        2: entity.name.reference.link.markdown
+        3: punctuation.definition.reference.end.markdown
+        4: punctuation.separator.key-value.markdown
+      push: footnote-definition
+
+  # Ends at the first line that is neither blank nor indented.
+  footnote-definition:
+    - meta_scope: meta.link.reference.def.footnote.markdown-extra
+    - match: '^(?![ \t]*$|[ ]{4}|\t)'
+      pop: 1
+    - include: inline
+
+  reference-definitions:
+    - match: '^[ ]{0,3}(\[)([^\]^\n][^\]\n]*)(\])(:)[ \t]*(<[^>\n]*>|\S+)?[ \t]*(".*?"|''.*?''|\(.*?\))?[ \t]*$\n?'
+      scope: meta.link.reference.def.markdown
+      captures:
+        1: punctuation.definition.reference.begin.markdown
+        2: entity.name.reference.link.markdown
+        3: punctuation.definition.reference.end.markdown
+        4: punctuation.separator.key-value.markdown
+        5: markup.underline.link.markdown
+        6: meta.string.title.markdown string.quoted.markdown
+
+  admonitions:
+    - match: '^[ \t]*(!!!)[ \t]+(\w+)(?:[ \t]+("[^"]*"))?[ \t]*$\n?'
+      scope: markup.heading.admonition.markdown
+      captures:
+        1: punctuation.definition.admonition.markdown
+        2: entity.name.admonition.markdown
+        3: meta.title.markdown string.quoted.double.markdown
+
+  fenced-divs:
+    - match: '^[ \t]*(:{3,})(.*)$\n?'
+      scope: meta.div.markdown
+      captures:
+        1: punctuation.section.div.markdown
+        2: entity.other.attribute-name.markdown
+
+###[ HTML BLOCKS ]#############################################################
+
+  html-blocks:
+    - match: '^[ ]{0,3}(?=<((?i:pre|script|style|textarea))(?:[ \t>]|$))'
+      push: html-block-raw
+    - match: '^[ ]{0,3}(?=</?(?i:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[ \t]|/?>|$))'
+      push: html-block
+    - match: '^[ ]{0,3}(?=(?:<[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?/?>|</[A-Za-z][A-Za-z0-9-]*\s*>)[ \t]*$)'
+      push: html-block
+    - match: '^[ ]{0,3}(?=<\?)'
+      push: html-processing-instruction
+    - match: '^[ ]{0,3}(?=<!\[CDATA\[)'
+      push: html-cdata
+    - match: '^[ ]{0,3}(?=<![A-Za-z])'
+      push: html-declaration
+
+  # Ends at the closing tag of the element that started it.
+  html-block-raw:
+    - meta_scope: meta.disable-markdown
+    - match: '(</)(\1)(>)'
+      scope: meta.tag.block.any.html
+      captures:
+        1: punctuation.definition.tag.begin.html
+        2: entity.name.tag.block.any.html
+        3: punctuation.definition.tag.end.html
+      pop: 1
+    - include: html-content
+
+  # Ends at the first blank line.
+  html-block:
+    - meta_scope: meta.disable-markdown
+    - match: '^(?=[ \t]*$)'
+      pop: 1
+    - include: html-content
+
+  html-processing-instruction:
+    - meta_scope: meta.disable-markdown meta.tag.preprocessor.xml
+    - match: '\?>'
+      pop: 1
+
+  html-cdata:
+    - meta_scope: meta.disable-markdown meta.tag.sgml.cdata.html
+    - match: ']]>'
+      pop: 1
+
+  html-declaration:
+    - meta_scope: meta.disable-markdown meta.tag.sgml.html
+    - match: '>'
+      pop: 1
+
+  html-content:
+    - match: '<!--'
+      scope: punctuation.definition.comment.begin.html
+      push: html-comment
+    - match: '(</?)([A-Za-z][A-Za-z0-9-]*)'
+      captures:
+        1: punctuation.definition.tag.begin.html
+        2: entity.name.tag.block.any.html
+    - match: '/?>'
+      scope: punctuation.definition.tag.end.html
+    - match: '[A-Za-z_:][\w:.-]*(?==)'
+      scope: entity.other.attribute-name.html
+    - match: '"[^"]*"'
+      scope: string.quoted.double.html
+    - match: '''[^'']*'''
+      scope: string.quoted.single.html
+    - include: html-entities
+
+  html-comment:
+    - meta_scope: comment.block.html
+    - match: '-->'
+      scope: punctuation.definition.comment.end.html
+      pop: 1
+
+  html-entities:
+    - match: '&(?:[A-Za-z0-9]+|#\d+|#[Xx]\h+);'
+      scope: constant.character.entity.html
+
+###[ INLINES ]#################################################################
+
+  inline:
+    - include: kaboa-elements
+    - include: escapes
+    - include: code-spans
+    - include: emphasis
+    - include: footnote-references
+    - include: images-and-links
+    - include: autolinks
+    - include: html
+
+  footnote-references:
+    - match: '\[\^[^\]\s]+\]'
+      scope: meta.link.reference.footnote.markdown-extra
+
+  escapes:
+    - match: '\\[-+*/!"#$%&''(),.:;<=>?@\[\\\]^_`{|}~]'
+      scope: constant.character.escape.markdown
+
+  code-spans:
+    - match: '(``)(?:[^`]|`(?!`))+(``)'
+      scope: markup.raw.inline.markdown
+      captures:
+        1: punctuation.definition.raw.begin.markdown
+        2: punctuation.definition.raw.end.markdown
+    - match: '(`)[^`]+(`)'
+      scope: markup.raw.inline.markdown
+      captures:
+        1: punctuation.definition.raw.begin.markdown
+        2: punctuation.definition.raw.end.markdown
+
+  # Emphasis is limited to one line, so an unclosed `*` cannot swallow the rest.
+  emphasis:
+    - match: '\*\*(?=\S)'
+      scope: punctuation.definition.bold.begin.markdown
+      push: bold-asterisks
+    - match: '(?<![\w])__(?=\S)'
+      scope: punctuation.definition.bold.begin.markdown
+      push: bold-underscores
+    - match: '\*(?=[^\s*])'
+      scope: punctuation.definition.italic.begin.markdown
+      push: italic-asterisk
+    - match: '(?<![\w])_(?=[^\s_])'
+      scope: punctuation.definition.italic.begin.markdown
+      push: italic-underscore
+    - match: '~~(?=\S)'
+      scope: punctuation.definition.strikethrough.begin.markdown
+      push: strikethrough
+    - match: '==(?=[^=>\s])'
+      scope: punctuation.definition.highlight.begin.markdown
+      push: highlight
+
+  bold-asterisks:
+    - meta_scope: markup.bold.markdown
+    - match: '\*\*'
+      scope: punctuation.definition.bold.end.markdown
+      pop: 1
+    - match: '$'
+      pop: 1
+    - include: inline
+
+  bold-underscores:
+    - meta_scope: markup.bold.markdown
+    - match: '__(?!\w)'
+      scope: punctuation.definition.bold.end.markdown
+      pop: 1
+    - match: '$'
+      pop: 1
+    - include: inline
+
+  italic-asterisk:
+    - meta_scope: markup.italic.markdown
+    - match: '\*'
+      scope: punctuation.definition.italic.end.markdown
+      pop: 1
+    - match: '$'
+      pop: 1
+    - include: inline
+
+  italic-underscore:
+    - meta_scope: markup.italic.markdown
+    - match: '_(?!\w)'
+      scope: punctuation.definition.italic.end.markdown
+      pop: 1
+    - match: '$'
+      pop: 1
+    - include: inline
+
+  strikethrough:
+    - meta_scope: markup.strikethrough.markdown-gfm
+    - match: '~~'
+      scope: punctuation.definition.strikethrough.end.markdown
+      pop: 1
+    - match: '$'
+      pop: 1
+    - include: inline
+
+  highlight:
+    - meta_scope: markup.highlight.markdown
+    - match: '==(?!=)'
+      scope: punctuation.definition.highlight.end.markdown
+      pop: 1
+    - match: '$'
+      pop: 1
+    - include: inline
+
+  images-and-links:
+    - match: '!\[(?=[^\]\n]*\](?:\(|\[))'
+      scope: punctuation.definition.image.begin.markdown
+      push: link-text
+    - match: '\[(?=[^\]\n]*\](?:\(|\[))'
+      scope: punctuation.definition.link.begin.markdown
+      push: link-text
+
+  link-text:
+    - meta_scope: meta.link.inline.description.markdown
+    - match: '\]'
+      scope: punctuation.definition.link.end.markdown
+      set: link-target
+    - match: '$'
+      pop: 1
+    - include: inline
+
+  link-target:
+    - match: '(\()([^)\n]*)(\))'
+      scope: meta.link.inline.metadata.markdown
+      captures:
+        1: punctuation.definition.metadata.begin.markdown
+        2: markup.underline.link.markdown
+        3: punctuation.definition.metadata.end.markdown
+      pop: 1
+    - match: '(\[)([^\]\n]*)(\])'
+      scope: meta.link.reference.metadata.markdown
+      captures:
+        1: punctuation.definition.metadata.begin.markdown
+        2: markup.underline.link.markdown
+        3: punctuation.definition.metadata.end.markdown
+      pop: 1
+    - match: ''
+      pop: 1
+
+  autolinks:
+    - match: '<(?:https?|ftp|mailto):[^>\s]+>'
+      scope: meta.link.inet.markdown markup.underline.link.markdown
+    - match: '<[A-Za-z0-9.!#$%&''*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*>'
+      scope: meta.link.email.markdown markup.underline.link.markdown
+    - match: '(?<![\w@])(?:https?|ftp)://[^\s<>)\]]*[^\s<>)\].,;:!?''"]'
+      scope: meta.link.inet.markdown markup.underline.link.markdown
+
+  html:
+    - match: '<!--'
+      scope: punctuation.definition.comment.begin.html
+      push: html-comment
+    - match: '</?[A-Za-z][A-Za-z0-9-]*(?:\s[^>\n]*)?/?>'
+      scope: meta.tag.inline.any.html
+    - include: html-entities
+
+###[ KABOA ]###################################################################
+
+  kaboa-elements:
+    - include: kaboa-arrow
+    - include: kaboa-ingredient
+    - include: kaboa-cookware
+
+  kaboa-declaration:
+    - match: '^[ \t]*(\$!)'
+      captures:
+        1: keyword.control.declaration.kaboa
+      push: kaboa-declaration-body
+
+  kaboa-declaration-body:
+    - meta_scope: meta.declaration.kaboa
+    - match: $
+      pop: 1
+    - include: kaboa-ingredient
+    - include: kaboa-cookware
+
+  kaboa-arrow:
+    # Not `-->` (HTML comments) and not escaped.
+    - match: '(?<![-\\])->'
+      scope: keyword.control.arrow.kaboa
+
+###[ KABOA: INGREDIENTS ]######################################################
+
+  kaboa-ingredient:
+    - match: '{{kaboa_start}}@{{kaboa_identifier}}'
+      scope: meta.ingredient.kaboa entity.name.function.ingredient.kaboa
+    - match: '{{kaboa_start}}(@)(\{)'
+      captures:
+        1: entity.name.function.ingredient.kaboa
+        2: punctuation.section.braces.begin.kaboa
+      push: kaboa-ingredient-braces
+
+  kaboa-ingredient-braces:
+    - meta_scope: meta.ingredient.kaboa
+    - match: '\}'
+      scope: punctuation.section.braces.end.kaboa
+      pop: 1
+    - include: kaboa-amount
+    - include: kaboa-override
+    - include: kaboa-escape
+    - match: '\{'
+      push: kaboa-ingredient-name-group
+    - match: '[^{}\\=|]+'
+      scope: entity.name.function.ingredient.kaboa
+
+  kaboa-ingredient-name-group:
+    - meta_scope: entity.name.function.ingredient.kaboa
+    - include: kaboa-group-body
+
+###[ KABOA: COOKWARE ]#########################################################
+
+  kaboa-cookware:
+    - match: '{{kaboa_start}}#{{kaboa_identifier}}'
+      scope: meta.cookware.kaboa entity.name.type.cookware.kaboa
+    - match: '{{kaboa_start}}(#)(\{)'
+      captures:
+        1: entity.name.type.cookware.kaboa
+        2: punctuation.section.braces.begin.kaboa
+      push: kaboa-cookware-braces
+
+  kaboa-cookware-braces:
+    - meta_scope: meta.cookware.kaboa
+    - match: '\}'
+      scope: punctuation.section.braces.end.kaboa
+      pop: 1
+    - include: kaboa-override
+    - include: kaboa-escape
+    - match: '\{'
+      push: kaboa-cookware-name-group
+    - match: '[^{}\\|]+'
+      scope: entity.name.type.cookware.kaboa
+
+  kaboa-cookware-name-group:
+    - meta_scope: entity.name.type.cookware.kaboa
+    - include: kaboa-group-body
+
+###[ KABOA: OVERRIDES `| text` AND `|- text` ]#################################
+
+  kaboa-override:
+    - match: '\|-?'
+      scope: keyword.control.override.kaboa
+      push: kaboa-override-text
+
+  kaboa-override-text:
+    - meta_scope: meta.override.kaboa
+    - match: '(?=[=|}])'
+      pop: 1
+    - include: kaboa-escape
+    - match: '\{'
+      push: kaboa-override-group
+    - match: '[^{}\\=|]+'
+      scope: string.quoted.override.kaboa
+
+  kaboa-override-group:
+    - meta_scope: string.quoted.override.kaboa
+    - include: kaboa-group-body
+
+###[ KABOA: AMOUNTS `= 500:g` AND `=- 500:g` ]#################################
+
+  kaboa-amount:
+    - match: '=-?'
+      scope: keyword.control.amount.kaboa
+      push: kaboa-amount-body
+
+  kaboa-amount-body:
+    - meta_scope: meta.amount.kaboa
+    - match: '(?=\})'
+      pop: 1
+    - match: '~'
+      scope: keyword.control.approximate.kaboa
+    # Before the numbers, so that a unit like `15m` stays one unit.
+    - match: '(?<=:)[^\s{}\\:]+'
+      scope: string.unquoted.unit.kaboa
+    - match: ':'
+      scope: keyword.control.unit.kaboa
+    - match: '\d+/\d+|\d+\.\d+|\.\d+|\d+'
+      scope: constant.numeric.kaboa
+    - match: '(?<=\d)-(?=[\d.])'
+      scope: constant.numeric.range.kaboa
+    - match: '\{'
+      push: kaboa-unit-group
+    - include: kaboa-escape
+
+  kaboa-unit-group:
+    - meta_scope: string.unquoted.unit.kaboa
+    - include: kaboa-group-body
+
+###[ KABOA: SHARED ]###########################################################
+
+  # Nested groups push this context again; only the outermost one has a scope.
+  kaboa-group-body:
+    - match: '\}'
+      pop: 1
+    - include: kaboa-escape
+    - match: '\{'
+      push: kaboa-group-body
+
+  kaboa-escape:
+    - match: '\\.'
+      scope: constant.character.escape.kaboa
