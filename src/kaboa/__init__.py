@@ -6,6 +6,8 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+import yaml
+
 from kaboa.config import Config, find_config, load_config
 from kaboa.errors import KaboaSyntaxError, use_color
 from kaboa.parser import Recipe, parse
@@ -48,14 +50,14 @@ def _show(path: Path, output: str, config_path: Path | None) -> None:
         # Imported here so the other operations don't pay for rich.
         from kaboa.terminal import print_recipe
 
-        print_recipe(recipe, config=_config(path.resolve().parent, config_path))
+        print_recipe(recipe, config=_get_config(path.resolve().parent, config_path))
 
 
 def _check(path: Path) -> None:
     _load(path)
 
 
-def _config(directory: Path, explicit: Path | None) -> Config:
+def _get_config(directory: Path, explicit: Path | None) -> Config:
     """Use the given config, else the nearest `kaboa.yaml` in or above `directory`."""
     path = explicit or find_config(directory)
     if path is None:
@@ -91,7 +93,7 @@ def _compile(
         sys.exit(f"kaboa: refusing to overwrite the input {input_path}")
 
     directory = Path.cwd() if input_path == STDIO else input_path.resolve().parent
-    config = _config(directory, config_path)
+    config = _get_config(directory, config_path)
     recipe = _load(input_path)
     render = render_html if format == "html" else render_markdown
     text = render(recipe, config=config)
@@ -102,6 +104,17 @@ def _compile(
         output_path.write_text(text, encoding="utf-8")
     except OSError as error:
         sys.exit(f"kaboa: cannot write {output_path}: {error.strerror}")
+
+
+def _config(config_path: Path | None, default: bool) -> None:
+    # TODO: Currently this spams `!!python/object` lines.
+    # We should fix this.
+    if default:
+        print(yaml.dump(Config()))
+        return
+    directory = Path.cwd()
+    config = _get_config(directory, config_path)
+    print(yaml.dump(config))
 
 
 def _lsp() -> None:
@@ -162,6 +175,15 @@ def _build_parser() -> argparse.ArgumentParser:
     check = operations.add_parser("check", help="check the syntax of a recipe")
     check.add_argument("file", type=Path)
     operations.add_parser("lsp", help="start the language server")
+    config = operations.add_parser("config", help="show the current configuration")
+    config.add_argument(
+        "-d",
+        "--default",
+        action="store_true",
+        help="show the default configuration",
+    )
+    config.set_defaults(default=False)
+    _add_config_option(config)
     return parser
 
 
@@ -176,5 +198,7 @@ def main() -> None:
             _compile(args.file, args.output_file, args.format, args.config)
         case "lsp":
             _lsp()
+        case "config":
+            _config(args.config, args.default)
         case _:
             sys.exit(f"kaboa: `{args.operation}` is not implemented yet")
