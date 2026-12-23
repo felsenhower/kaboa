@@ -42,3 +42,7 @@ Start the language server. Editors start it themselves; see [Installation](insta
 ## Configuration
 
 `show` and `compile` read the nearest `kaboa.yaml` above the recipe. Pass another file with `-c/--config`.
+
+For documentation on `kaboa.yaml`, please refer to the [API specifiction](../api/#kaboa.config).
+
+
