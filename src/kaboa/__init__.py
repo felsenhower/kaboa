@@ -7,7 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from kaboa.config import Config, dump_config, find_config, load_config
-from kaboa.errors import KaboaSyntaxError, use_color
+from kaboa.errors import KaboaSyntaxError, print_diagnostic
 from kaboa.parser import Recipe, parse
 from kaboa.render import render_html, render_markdown
 
@@ -20,7 +20,6 @@ _EXTENSIONS = {"html": ".html", "md": ".md"}
 
 def _load(path: Path) -> Recipe:
     """Parse a file or stdin, printing warnings and exiting on errors."""
-    color = use_color(sys.stderr)
     try:
         if path == STDIO:
             source, name = sys.stdin.read(), "<stdin>"
@@ -31,10 +30,10 @@ def _load(path: Path) -> Recipe:
     try:
         recipe = parse(source, name)
     except KaboaSyntaxError as error:
-        print(error.render(color=color), file=sys.stderr)
+        print_diagnostic(error)
         sys.exit(1)
     for warning in recipe.warnings:
-        print(warning.render(color=color), end="\n\n", file=sys.stderr)
+        print_diagnostic(warning, end="\n\n")
     return recipe
 
 
@@ -63,7 +62,7 @@ def _get_config(directory: Path, explicit: Path | None) -> Config:
     try:
         return load_config(path)
     except KaboaSyntaxError as error:
-        print(error.render(color=use_color(sys.stderr)), file=sys.stderr)
+        print_diagnostic(error)
         sys.exit(1)
     except OSError as error:
         sys.exit(f"kaboa: cannot read {path}: {error.strerror}")

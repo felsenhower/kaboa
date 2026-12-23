@@ -149,8 +149,8 @@ def test_error_render_color():
     with pytest.raises(KaboaSyntaxError) as info:
         parse("Add @{oops")
     rendered = info.value.render(color=True)
-    assert "\x1b[31;1merror\x1b[0m" in rendered
-    assert "\x1b[31;1m^ this brace is never closed\x1b[0m" in rendered
+    assert "\x1b[1;31merror\x1b[0m" in rendered
+    assert "\x1b[1;31m^ this brace is never closed\x1b[0m" in rendered
 
 
 def test_empty_frontmatter():
@@ -506,9 +506,9 @@ def test_warning_render():
         "  = help: use it in a visible step, or remove the declaration"
     )
     rendered = warning.render(color=True)
-    assert "\x1b[33;1mwarning\x1b[0m" in rendered
+    assert "\x1b[1;33mwarning\x1b[0m" in rendered
     assert (
-        "\x1b[33;1m^^^^^^^^^^^^^^^^^ only used in hidden declarations\x1b[0m"
+        "\x1b[1;33m^^^^^^^^^^^^^^^^^ only used in hidden declarations\x1b[0m"
         in rendered
     )
 

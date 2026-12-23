@@ -1,13 +1,12 @@
-import os
-from typing import TextIO
+import io
+from typing import TYPE_CHECKING
 
-from colors import color as ansi
-
-
-def use_color(stream: TextIO) -> bool:
-    return stream.isatty() and "NO_COLOR" not in os.environ
+if TYPE_CHECKING:
+    from rich.console import Console, ConsoleOptions, RenderResult
+    from rich.text import Text
 
 
+# Rich is imported where it is needed, so that a run without problems doesn't pay for it.
 class Diagnostic:
     """A message about a source span, rendered in the style of rustc."""
 
@@ -32,9 +31,8 @@ class Diagnostic:
         self.path = path
         self.help = help
 
-    def render(self, *, color: bool = False) -> str:
-        def paint(text: str, fg: str | None = None) -> str:
-            return ansi(text, fg=fg, style="bold") if color else text
+    def _text(self) -> "Text":
+        from rich.text import Text
 
         start, end = self.span
         source = self.source
@@ -52,23 +50,62 @@ class Diagnostic:
         width = len(line[column : end - line_start].expandtabs(4)) or 1
 
         pad = " " * len(str(line_no))
-        bar = paint("|", "blue")
-        underline = paint(
-            "^" * width + (f" {self.label}" if self.label else ""), self._color
-        )
+        bar = ("|", "bold blue")
+        underline = "^" * width + (f" {self.label}" if self.label else "")
         lines = [
-            f"{paint(self.severity, self._color)}{paint(': ' + self.message)}",
-            f"{pad}{paint('-->', 'blue')} {self.path or '<input>'}:{line_no}:{column + 1}",
-            f"{pad} {bar}",
-            f"{paint(str(line_no), 'blue')} {bar} {line.expandtabs(4)}",
-            f"{pad} {bar} {' ' * indent}{underline}",
+            Text.assemble(
+                (self.severity, f"bold {self._color}"), (f": {self.message}", "bold")
+            ),
+            Text.assemble(
+                pad,
+                ("-->", "bold blue"),
+                f" {self.path or '<input>'}:{line_no}:{column + 1}",
+            ),
+            Text.assemble(f"{pad} ", bar),
+            Text.assemble(
+                (str(line_no), "bold blue"), " ", bar, f" {line.expandtabs(4)}"
+            ),
+            Text.assemble(
+                f"{pad} ", bar, f" {' ' * indent}", (underline, f"bold {self._color}")
+            ),
         ]
         if self.help:
             lines += [
-                f"{pad} {bar}",
-                f"{pad} {paint('=', 'blue')} {paint('help', 'cyan')}: {self.help}",
+                Text.assemble(f"{pad} ", bar),
+                Text.assemble(
+                    f"{pad} ",
+                    ("=", "bold blue"),
+                    " ",
+                    ("help", "bold cyan"),
+                    f": {self.help}",
+                ),
             ]
-        return "\n".join(lines)
+        # Long lines are left to the terminal; wrapping would misalign the underline.
+        return Text("\n").join(lines)
+
+    def __rich_console__(
+        self, console: "Console", options: "ConsoleOptions"
+    ) -> "RenderResult":
+        text = self._text()
+        text.no_wrap = True
+        text.overflow = "ignore"
+        yield text
+
+    def render(self, *, color: bool = False) -> str:
+        if not color:
+            return self._text().plain
+        from rich.console import Console
+
+        buffer = io.StringIO()
+        console = Console(
+            file=buffer,
+            force_terminal=True,
+            color_system="standard",
+            no_color=False,
+            width=10_000,
+        )
+        console.print(self, end="", crop=False)
+        return buffer.getvalue()
 
     def __str__(self) -> str:
         return self.render()
@@ -87,3 +124,10 @@ class KaboaWarning(Diagnostic):
 
     severity = "warning"
     _color = "yellow"
+
+
+def print_diagnostic(diagnostic: Diagnostic, *, end: str = "\n") -> None:
+    """Print to stderr, in color if it is a terminal."""
+    from rich.console import Console
+
+    Console(stderr=True).print(diagnostic, end=end, crop=False)
