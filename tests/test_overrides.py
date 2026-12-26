@@ -333,7 +333,7 @@ def test_html_list_override_differs_from_the_text():
     ) in html
     assert (
         '<li>Add <span class="kaboa-ingredient" data-ingredient="beets">Text</span>.</li>'
-    ) in html.replace("\n", "").replace("<li><p>", "<li>")
+    ) in html.replace("\n", "").replace("<li><p>", "<li>").replace("</p></li>", "</li>")
 
 
 def test_the_terminal_view_uses_the_overrides():

@@ -361,9 +361,9 @@ def test_html_elements_are_spans_with_data_attributes():
 def test_html_keeps_markdown_inside_names_and_escapes_attributes():
     html = render_html(parse('Add @{**fresh** "milk" = {say "hi" & <b>}}.'))
     assert (
-        '<li>Add <span class="kaboa-ingredient" data-ingredient="**fresh** &quot;milk&quot;" '
+        '<li><p>Add <span class="kaboa-ingredient" data-ingredient="**fresh** &quot;milk&quot;" '
         'data-amount="say &quot;hi&quot; &amp; &lt;b&gt;"><strong>fresh</strong> '
-        "&quot;milk&quot;</span>.</li>"
+        "&quot;milk&quot;</span>.</p></li>"
     ) in html.replace("\n", "")
 
 
@@ -377,3 +377,35 @@ def test_html_has_no_empty_sections():
     html = render_html(parse("Stir."))
     assert 'class="kaboa-steps"' in html
     assert "kaboa-ingredients-list" not in html.split("</style>")[1]
+
+
+def steps_html(text):
+    html = render_html(parse(text))
+    return html[html.index('<section class="kaboa-steps">') :]
+
+
+def test_a_lone_step_between_headings_is_a_paragraph():
+    html = steps_html("## Prep\n\nMix @flour.\n\n## Bake\n\nBake it.\n\nServe it.")
+    assert "<li>\n<p>Mix " in html
+    assert html.count("<p>") == 3
+    assert "<li>Mix" not in html
+
+
+def test_a_step_is_not_wrapped_twice():
+    html = steps_html("Mix @flour.\n\nBake it.")
+    assert "<p><p>" not in html and html.count("<p>") == 2
+    assert html == steps_html("Mix @flour.\n\nBake it.\n\n")
+
+
+def test_only_the_bare_text_of_a_step_is_wrapped():
+    html = steps_html("## A\n\nDo:\n   - x\n   - y\n\n## B\n\n<div>raw</div>")
+    assert "<li>\n<p>Do:</p>\n<ul>\n<li>x</li>\n<li>y</li>\n</ul>\n</li>" in html
+    assert "<li>\n<div>raw</div>\n</li>" in html
+    assert "<p>x</p>" not in html
+
+
+def test_other_html_is_left_alone():
+    html = render_html(parse("---\ntitle: T\n---\n\nMix @a.\n\nBake it."))
+    assert html == render_html(parse("---\ntitle: T\n---\n\nMix @a.\n\nBake it."))
+    # Without a lone step nothing is rewritten, so the markup stays as comrak wrote it.
+    assert "<li>\n<p>Mix" in html

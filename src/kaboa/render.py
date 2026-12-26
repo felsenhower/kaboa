@@ -5,6 +5,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 import comrak
+from bs4 import BeautifulSoup, NavigableString, PageElement, Tag
+from bs4.formatter import HTMLFormatter
 
 from kaboa.amounts import format_amount, total
 from kaboa.config import Config, MarkdownConfig, MetadataConfig
@@ -343,6 +345,110 @@ th, td { border: 1px solid #ccc; padding: 0.25rem 0.75rem; text-align: left; }
 """
 
 
+def _escape(text: str) -> str:
+    return (
+        text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+class _Formatter(HTMLFormatter):
+    def attributes(self, tag: Tag) -> Iterable[tuple[str, Any]]:
+        # Not sorted by name, as bs4 does by default.
+        return list(tag.attrs.items())
+
+
+# Writes the markup like comrak does.
+_FORMATTER = _Formatter(entity_substitution=_escape, void_element_close_prefix=" /")
+_BLOCK_TAGS = frozenset(
+    [
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "details",
+        "dialog",
+        "div",
+        "dl",
+        "fieldset",
+        "figure",
+        "footer",
+        "form",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "hr",
+        "main",
+        "menu",
+        "nav",
+        "ol",
+        "p",
+        "pre",
+        "section",
+        "table",
+        "ul",
+    ]
+)
+
+
+def _wrap_run(soup: BeautifulSoup, run: list[PageElement]) -> bool:
+    """Put a run of inline nodes into a `<p>`, unless it is only whitespace."""
+
+    def blank(node: PageElement) -> bool:
+        return type(node) is NavigableString and not node.strip()
+
+    while run and blank(run[0]):
+        run.pop(0)
+    while run and blank(run[-1]):
+        run.pop()
+    if not run:
+        return False
+    paragraph = soup.new_tag("p")
+    run[0].insert_before(paragraph)
+    for node in run:
+        paragraph.append(node.extract())
+    last = paragraph.contents[-1]
+    if type(last) is NavigableString:
+        last.replace_with(last.rstrip())
+    # Like the items of a loose list.
+    if not isinstance(paragraph.previous_sibling, NavigableString) or not (
+        paragraph.previous_sibling.endswith("\n")
+    ):
+        paragraph.insert_before("\n")
+    if not isinstance(paragraph.next_sibling, NavigableString) or not (
+        paragraph.next_sibling.startswith("\n")
+    ):
+        paragraph.insert_after("\n")
+    return True
+
+
+def _wrap_steps_in_paragraphs(body: str) -> str:
+    """Make every step a paragraph.
+
+    Markdown leaves the text of a tight list item bare, which is the case for a
+    step that has no sibling in its list. Only the inline content that is not
+    in a block element yet is wrapped, so that no paragraph ends up in another.
+    """
+    soup = BeautifulSoup(body, "html.parser")
+    changed = False
+    for item in soup.select("section.kaboa-steps > ol > li"):
+        run: list[PageElement] = []
+        for child in [*item.children, None]:
+            if child is None or (isinstance(child, Tag) and child.name in _BLOCK_TAGS):
+                changed |= _wrap_run(soup, run)
+                run = []
+            else:
+                run.append(child)
+    # Serializing may reformat markup that the recipe wrote itself.
+    return soup.decode(formatter=_FORMATTER) if changed else body
+
+
 def render_html(recipe: Recipe, *, config: Config | None = None) -> str:
     """Render a full HTML page; the recipe's own HTML is kept, so only render trusted recipes."""
     config = config or Config()
@@ -360,6 +466,7 @@ def render_html(recipe: Recipe, *, config: Config | None = None) -> str:
     body = comrak.render_markdown(
         markdown, extension_options=extensions, render_options=options
     )
+    body = _wrap_steps_in_paragraphs(body)
 
     locale = recipe.metadata.get("locale")
     lang = f' lang="{html.escape(str(locale).replace("_", "-"))}"' if locale else ""
