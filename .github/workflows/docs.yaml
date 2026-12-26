@@ -19,7 +19,7 @@ jobs:
           version: "0.13.14"
 
       - name: Build docs
-        run: uv run --only-group docs mkdocs build --strict
+        run: uv run --group docs mkdocs build --strict
 
       - uses: actions/upload-pages-artifact@v3
         with:
