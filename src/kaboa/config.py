@@ -2,7 +2,7 @@
 
 import difflib
 import re
-from dataclasses import field, fields
+from dataclasses import field, replace
 from pathlib import Path
 from typing import Annotated, Any, get_type_hints
 
@@ -11,6 +11,7 @@ from pydantic import (
     AfterValidator,
     BeforeValidator,
     ConfigDict,
+    Field,
     RootModel,
     ValidationError,
 )
@@ -25,10 +26,7 @@ from kaboa.errors import KaboaSyntaxError
 
 CONFIG_NAME = "kaboa.yaml"
 
-# Hex, named and functional colors; anything else could break out of the stylesheet.
-_COLOR = re.compile(
-    r"#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\([\w\s.,%/+-]*\)"
-)
+_STYLE_END = re.compile(r"</style", re.IGNORECASE)
 _NULL = "tag:yaml.org,2002:null"
 
 
@@ -44,7 +42,7 @@ def _no_value_means_empty(value: Any) -> Any:
     return {} if value is None else value
 
 
-def _no_value_means_no_patterns(value: Any) -> Any:
+def _no_value_means_empty_list(value: Any) -> Any:
     return () if value is None else value
 
 
@@ -70,36 +68,40 @@ def _check_template(text: str) -> str:
     return text
 
 
-def _check_color(text: str) -> str:
-    text = text.strip()
-    if not _COLOR.fullmatch(text):
-        raise _invalid(
-            "invalid color",
-            "not a CSS color",
-            "use a color like `#9a6700`, `rebeccapurple` or `rgb(10 20 30)`",
-        )
-    return text
-
-
 def _check_css(text: str) -> str:
-    if re.search(r"</style", text, re.IGNORECASE):
+    # The stylesheet is written into a `<style>` element.
+    if _STYLE_END.search(text):
         raise _invalid("invalid css", "this would end the stylesheet early")
     return text
 
 
+def _check_optional_css(text: str | None) -> str | None:
+    return None if text is None else _check_css(text)
+
+
 # A regular expression that must match a whole key.
 _Pattern = Annotated[str, AfterValidator(_check_pattern)]
-_Patterns = Annotated[
-    tuple[_Pattern, ...], BeforeValidator(_no_value_means_no_patterns)
-]
+_Patterns = Annotated[tuple[_Pattern, ...], BeforeValidator(_no_value_means_empty_list)]
 _Translations = Annotated[dict[str, str], BeforeValidator(_no_value_means_empty)]
 # `{name}` stands for the element's text.
 _Template = Annotated[str, AfterValidator(_check_template)]
-_Color = Annotated[str, AfterValidator(_check_color)]
-# Appended to the default stylesheet.
 _Css = Annotated[str, AfterValidator(_check_css)]
+_OptionalCss = Annotated[str | None, AfterValidator(_check_optional_css)]
+_Paths = Annotated[tuple[str, ...], BeforeValidator(_no_value_means_empty_list)]
 
-_MODEL = ConfigDict(extra="forbid", coerce_numbers_to_str=True)
+
+def _dashed(default: Any, name: str) -> Any:
+    """An option that is written with dashes in the file."""
+    return Field(default, validation_alias=name, serialization_alias=name)
+
+
+# The options of `HtmlConfig` are written with dashes, so they have aliases.
+_MODEL = ConfigDict(
+    extra="forbid",
+    coerce_numbers_to_str=True,
+    validate_by_name=True,
+    validate_by_alias=True,
+)
 
 
 @dataclass(frozen=True, config=_MODEL)
@@ -124,21 +126,23 @@ class MarkdownConfig:
 
 
 @dataclass(frozen=True, config=_MODEL)
-class HtmlColors:
-    """CSS colors for the elements of a recipe."""
-
-    ingredient: _Color = r"hsl(30deg 100% 45%)"
-    cookware: _Color = r"hsl(190deg 100% 30%)"
-
-
-@dataclass(frozen=True, config=_MODEL)
 class HtmlConfig:
-    """Style configuration for HTML output."""
+    """Style configuration for HTML output.
 
-    colors: Annotated[HtmlColors, BeforeValidator(_no_value_means_empty)] = field(
-        default_factory=HtmlColors
-    )
-    css: _Css = ""
+    The stylesheet is `css` and the content of `css-files` if any of them is
+    given, else the default stylesheet. `extra-css` and the content of
+    `extra-css-files` are added at the end. The options can be combined.
+    """
+
+    # Replaces the default stylesheet.
+    css: _OptionalCss = None
+    # Added at the end of the stylesheet.
+    extra_css: _Css = _dashed("", "extra-css")
+    # Replace the default stylesheet, after `css`. Relative to the configuration file.
+    css_files: _Paths = _dashed((), "css-files")
+    # Added at the end of the stylesheet, after `extra-css`. Relative to the
+    # configuration file.
+    extra_css_files: _Paths = _dashed((), "extra-css-files")
 
 
 @dataclass(frozen=True, config=_MODEL)
@@ -189,7 +193,7 @@ def dump_config(config: Config) -> str:
     writer = YAML(typ="safe", pure=True)
     # Keep the order of the fields instead of sorting the keys.
     writer.sort_base_mapping_type_on_output = False
-    return to_yaml_str(_Document(config), custom_yaml_writer=writer)
+    return to_yaml_str(_Document(config), by_alias=True, custom_yaml_writer=writer)
 
 
 def _node_at(root: Node, loc: tuple[str | int, ...]) -> tuple[Node, Node | None]:
@@ -220,7 +224,10 @@ def _known_options(loc: tuple[str | int, ...]) -> list[str]:
     section: Any = Config
     for part in loc:
         section = get_type_hints(section)[str(part)]
-    return [option.name for option in fields(section)]
+    return [
+        str(info.validation_alias or name)
+        for name, info in section.__pydantic_fields__.items()
+    ]
 
 
 def _explain(error: ErrorDetails) -> tuple[str, str, str | None]:
@@ -247,12 +254,31 @@ def _explain(error: ErrorDetails) -> tuple[str, str, str | None]:
         case "string_type":
             return "expected a string", "this is not a string", None
         case "tuple_type":
+            if str(loc[-1]).endswith("css-files"):
+                return (
+                    "expected a list",
+                    "this is not a list of files",
+                    'write a list, e.g. `["style.css"]`',
+                )
             return (
                 "expected a list",
                 "this is not a list of patterns",
                 'write a list, e.g. `["servings", "time.*"]`',
             )
     return "invalid value", error["msg"], None
+
+
+def _error_at(
+    node: Node,
+    source: str,
+    path: str,
+    message: str,
+    label: str,
+    help: str | None = None,
+) -> KaboaSyntaxError:
+    start = node.start_mark.index
+    span = (start, max(node.end_mark.index, start + 1))
+    return KaboaSyntaxError(message, source, span, label, path=path, help=help)
 
 
 def _diagnose(
@@ -265,10 +291,8 @@ def _diagnose(
         if error["type"] == "unexpected_keyword_argument" and key is not None:
             node = key
         found.append((node.start_mark.index, node, error))
-    start, node, error = min(found, key=lambda item: item[0])
-    message, label, help = _explain(error)
-    span = (start, max(node.end_mark.index, start + 1))
-    return KaboaSyntaxError(message, source, span, label, path=path, help=help)
+    _, node, error = min(found, key=lambda item: item[0])
+    return _error_at(node, source, path, *_explain(error))
 
 
 def _invalid_yaml(source: str, error: Exception, path: str) -> KaboaSyntaxError:
@@ -281,8 +305,71 @@ def _invalid_yaml(source: str, error: Exception, path: str) -> KaboaSyntaxError:
     )
 
 
+def _read_stylesheets(
+    names: tuple[str, ...],
+    option: str,
+    directory: Path,
+    root: Node,
+    source: str,
+    path: str,
+) -> list[str]:
+    """The content of the files, which are relative to the configuration file."""
+    texts = []
+    for index, name in enumerate(names):
+        node, _ = _node_at(root, ("html", option, index))
+        try:
+            text = (directory / name).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            reason = getattr(error, "strerror", None) or "this is not UTF-8 text"
+            raise _error_at(
+                node,
+                source,
+                path,
+                "cannot read stylesheet",
+                reason,
+                "paths are relative to the configuration file",
+            ) from None
+        if _STYLE_END.search(text):
+            raise _error_at(
+                node,
+                source,
+                path,
+                "invalid css",
+                "this file would end the stylesheet early",
+            )
+        texts.append(text)
+    return texts
+
+
+def _with_stylesheets(config: Config, root: Node, source: str, path: Path) -> Config:
+    """Put the content of the stylesheet files into `css` and `extra-css`."""
+    html = config.html
+    if not (html.css_files or html.extra_css_files):
+        return config
+    where = (path.parent, root, source, str(path))
+    files = _read_stylesheets(html.css_files, "css-files", *where)
+    extra_files = _read_stylesheets(html.extra_css_files, "extra-css-files", *where)
+    css = html.css
+    if css is not None or files:
+        css = "\n".join(filter(None, [css, *files]))
+    extra_css = "\n".join(filter(None, [html.extra_css, *extra_files]))
+    return replace(
+        config,
+        html=replace(
+            html,
+            css=css,
+            extra_css=extra_css,
+            css_files=(),
+            extra_css_files=(),
+        ),
+    )
+
+
 def load_config(path: Path) -> Config:
-    """Read a configuration file; raises `KaboaSyntaxError` if it is invalid."""
+    """Read a configuration file; raises `KaboaSyntaxError` if it is invalid.
+
+    The stylesheet files that it lists are read too.
+    """
     source = path.read_text(encoding="utf-8")
     # The nodes know where each value is, which the model errors point to.
     try:
@@ -292,8 +379,9 @@ def load_config(path: Path) -> Config:
     if root is None or (isinstance(root, ScalarNode) and root.tag == _NULL):
         return Config()
     try:
-        return parse_yaml_raw_as(_Document, source).root
+        config = parse_yaml_raw_as(_Document, source).root
     except YAMLError as error:
         raise _invalid_yaml(source, error, str(path)) from None
     except ValidationError as error:
         raise _diagnose(error.errors(), root, source, str(path)) from None
+    return _with_stylesheets(config, root, source, path)

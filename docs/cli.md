@@ -69,8 +69,15 @@ markdown:
   ingredient: '**{name}**'
   cookware: '*{name}*'
 html:
-  colors:
-    ingredient: hsl(30deg 100% 45%)
-    cookware: hsl(190deg 100% 30%)
-  css: ''
+  css: null
+  extra-css: ''
+  css-files: []
+  extra-css-files: []
 ```
+
+The stylesheet of the HTML output is the default one, unless `css` or `css-files`
+replace it. `extra-css` and `extra-css-files` are added at the end. The options can
+be combined: `css` comes before the `css-files`, and `extra-css` before the
+`extra-css-files`. Relative paths in `css-files` and `extra-css-files` are relative
+to the configuration file. `kaboa config` shows the content of these files instead
+of their names.

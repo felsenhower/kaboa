@@ -3,7 +3,6 @@ import pytest
 import kaboa
 from kaboa.config import (
     Config,
-    HtmlColors,
     HtmlConfig,
     Labels,
     MarkdownConfig,
@@ -13,7 +12,7 @@ from kaboa.config import (
 )
 from kaboa.errors import KaboaSyntaxError
 from kaboa.parser import parse
-from kaboa.render import render_markdown
+from kaboa.render import render_html, render_markdown
 
 FULL = """\
 labels:
@@ -28,13 +27,11 @@ markdown:
   ingredient: "__{name}__"
   cookware: "_{name}_"
 html:
-  colors:
-    ingredient: "#aa0000"
-    cookware: rgb(0 0 200)
   css: |
     body {
       background: #fffaf0;
     }
+  extra-css: "p { margin: 0; }"
 """
 
 RECIPE = "Mix @{flour = ~1/2:cup} in a #bowl.\n"
@@ -66,7 +63,7 @@ def test_full_config(tmp_path):
         ),
         markdown=MarkdownConfig("__{name}__", "_{name}_"),
         html=HtmlConfig(
-            HtmlColors("#aa0000", "rgb(0 0 200)"), "body {\n  background: #fffaf0;\n}\n"
+            css="body {\n  background: #fffaf0;\n}\n", extra_css="p { margin: 0; }"
         ),
     )
 
@@ -114,14 +111,16 @@ def test_find_config_walks_up(tmp_path):
     [
         ("htm:\n  css: x\n", "unknown option `htm`", "htm"),
         ("html:\n  colour: x\n", "unknown option `colour`", "colour"),
-        ("html:\n  colors:\n    steps: red\n", "unknown option `steps`", "steps"),
+        ("html:\n  css-file: x\n", "unknown option `css-file`", "css-file"),
         ("- a\n- b\n", "expected a mapping", "- a\n- b"),
         ("labels: Zutaten\n", "expected a mapping", "Zutaten"),
         ("labels:\n  steps: [a]\n", "expected a string", "[a]"),
         ("labels:\n  steps:\n", "expected a string", ""),
         ("markdown:\n  ingredient: bold\n", "invalid template", "bold"),
-        ("html:\n  colors:\n    ingredient: red; x\n", "invalid color", "red; x"),
-        ("html:\n  colors:\n    ingredient: url(x)\n", "invalid color", "url(x)"),
+        ("html:\n  extra-css: [a]\n", "expected a string", "[a]"),
+        ("html:\n  css-files: style.css\n", "expected a list", "style.css"),
+        ("html:\n  extra-css-files: [[a]]\n", "expected a string", "[a]"),
+        ("html:\n  extra-css: 'a</style>'\n", "invalid css", "'a</style>'"),
         ("html:\n  css: 'a</STYLE><script>'\n", "invalid css", "'a</STYLE><script>'"),
     ],
 )
@@ -143,16 +142,16 @@ def test_invalid_yaml(tmp_path):
 
 
 def test_config_error_render(tmp_path):
-    error = error_of(tmp_path, "html:\n  colors:\n    ingredient: red; x\n")
+    error = error_of(tmp_path, "markdown:\n  ingredient: bold\n")
     path = tmp_path / "kaboa.yaml"
     assert error.render() == (
-        "error: invalid color\n"
-        f" --> {path}:3:17\n"
+        "error: invalid template\n"
+        f" --> {path}:2:15\n"
         "  |\n"
-        "3 |     ingredient: red; x\n"
-        "  |                 ^^^^^^ not a CSS color\n"
+        "2 |   ingredient: bold\n"
+        "  |               ^^^^ the template must contain `{name}`\n"
         "  |\n"
-        "  = help: use a color like `#9a6700`, `rebeccapurple` or `rgb(10 20 30)`"
+        "  = help: `{name}` is replaced by the element's text, e.g. `**{name}**`"
     )
 
 
@@ -211,3 +210,92 @@ def test_cli_reports_unreadable_config(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as info:
         run(monkeypatch, "compile", recipe, "-c", tmp_path / "missing.yaml")
     assert "cannot read" in str(info.value.code)
+
+
+def stylesheet(tmp_path, text):
+    return load_config(write(tmp_path, text)).html
+
+
+def test_the_default_stylesheet_is_kept_without_css_options(tmp_path):
+    html = stylesheet(tmp_path, "html:\n")
+    assert html.css is None and html.extra_css == ""
+    assert ".kaboa-ingredient {" in render_html(parse(RECIPE))
+
+
+def test_css_replaces_the_default_stylesheet(tmp_path):
+    config = load_config(write(tmp_path, "html:\n  css: 'p { color: red; }'\n"))
+    page = render_html(parse(RECIPE), config=config)
+    assert "<style>\np { color: red; }\n</style>" in page
+    assert ".kaboa-ingredient {" not in page
+    # An empty stylesheet is a stylesheet too.
+    empty = load_config(write(tmp_path, "html:\n  css: ''\n"))
+    assert "<style>\n\n</style>" in render_html(parse(RECIPE), config=empty)
+
+
+def test_extra_css_is_added_to_the_default_stylesheet(tmp_path):
+    config = load_config(write(tmp_path, "html:\n  extra-css: 'p { color: red; }'\n"))
+    page = render_html(parse(RECIPE), config=config)
+    assert ".kaboa-ingredient {" in page
+    assert page.count("p { color: red; }") == 1
+    assert "p { color: red; }\n</style>" in page
+
+
+def test_css_files_are_relative_to_the_config_file(tmp_path, monkeypatch):
+    (tmp_path / "styles").mkdir()
+    (tmp_path / "styles" / "a.css").write_text("a { top: 0; }\n")
+    config_path = write(tmp_path, "html:\n  css-files: [styles/a.css]\n")
+    html = load_config(config_path).html
+    assert html.css == "a { top: 0; }\n"
+    assert html.css_files == () and html.extra_css_files == ()
+    # Not relative to the working directory.
+    monkeypatch.chdir(tmp_path.parent)
+    assert load_config(config_path.relative_to(tmp_path.parent)).html == html
+
+
+def test_the_css_options_can_be_combined_in_a_fixed_order(tmp_path):
+    for name in "abcd":
+        (tmp_path / f"{name}.css").write_text(f"/* {name} */")
+    html = stylesheet(
+        tmp_path,
+        "html:\n"
+        "  extra-css-files: [d.css]\n"
+        "  css-files: [b.css, c.css]\n"
+        "  extra-css: '/* extra */'\n"
+        "  css: '/* css */'\n",
+    )
+    assert html.css == "/* css */\n/* b */\n/* c */"
+    assert html.extra_css == "/* extra */\n/* d */"
+    page = render_html(parse(RECIPE), config=Config(html=html))
+    assert "/* css */\n/* b */\n/* c */\n/* extra */\n/* d */\n</style>" in page
+
+
+def test_css_files_replace_the_default_stylesheet_too(tmp_path):
+    (tmp_path / "a.css").write_text("/* a */")
+    html = stylesheet(tmp_path, "html:\n  css-files: [a.css]\n")
+    assert html.css == "/* a */"
+    # `extra-css-files` alone only adds.
+    html = stylesheet(tmp_path, "html:\n  extra-css-files: [a.css]\n")
+    assert html.css is None and html.extra_css == "/* a */"
+
+
+def test_a_missing_css_file_is_reported_at_its_path(tmp_path):
+    (tmp_path / "a.css").write_text("")
+    error = error_of(tmp_path, "html:\n  extra-css-files: [a.css, nope.css]\n")
+    assert error.message == "cannot read stylesheet"
+    assert error.label == "No such file or directory"
+    assert error.help == "paths are relative to the configuration file"
+    assert error.source[slice(*error.span)] == "nope.css"
+
+
+def test_a_css_file_cannot_end_the_stylesheet(tmp_path):
+    (tmp_path / "bad.css").write_text("a {}\n</STYLE><script>")
+    error = error_of(tmp_path, "html:\n  css-files: [bad.css]\n")
+    assert error.message == "invalid css"
+    assert error.source[slice(*error.span)] == "bad.css"
+
+
+def test_the_dashed_options_are_dumped_and_read_back(tmp_path):
+    shown = dump_config(Config())
+    assert "extra-css: ''\n  css-files: []\n  extra-css-files: []\n" in shown
+    config = load_config(write(tmp_path, FULL))
+    assert load_config(write(tmp_path, dump_config(config), "again.yaml")) == config

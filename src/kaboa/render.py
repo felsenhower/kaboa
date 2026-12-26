@@ -337,6 +337,12 @@ def render_markdown_with_spans(recipe: Recipe, *, config: Config | None = None) 
 
 
 _CSS = """\
+:root {
+--kaboa-ingredient: hsl(30deg 100% 45%);
+--kaboa-cookware: hsl(190deg 100% 30%);
+--kaboa-ingredient-bg: rgb(from var(--kaboa-ingredient) r g b / 12%);
+--kaboa-cookware-bg: rgb(from var(--kaboa-cookware) r g b / 12%);
+}
 body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
 table { border-collapse: collapse; margin: 1rem 0; }
 th, td { border: 1px solid #ccc; padding: 0.25rem 0.75rem; text-align: left; }
@@ -473,15 +479,14 @@ def render_html(recipe: Recipe, *, config: Config | None = None) -> str:
     title = html.escape(
         _display_title(recipe, _visible_metadata(recipe, config.metadata)) or "Recipe"
     )
-    colors = (
-        ":root {"
-        f"--kaboa-ingredient: {config.html.colors.ingredient};\n"
-        f"--kaboa-cookware: {config.html.colors.cookware};\n"
-        "--kaboa-ingredient-bg: rgb(from var(--kaboa-ingredient) r g b / 12%);\n"
-        "--kaboa-cookware-bg: rgb(from var(--kaboa-cookware) r g b / 12%);\n"
-        "}\n"
+    css = "\n".join(
+        part
+        for part in (
+            _CSS if config.html.css is None else config.html.css,
+            config.html.extra_css,
+        )
+        if part
     )
-    css = colors + _CSS + config.html.css
     return (
         "<!doctype html>\n"
         f'<html{lang}>\n<head>\n<meta charset="utf-8">\n'
