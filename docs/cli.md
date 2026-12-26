@@ -47,33 +47,11 @@ Print the current config as yaml. Can be used with `--default` to get the defaul
 
 `show` and `compile` read the nearest `kaboa.yaml` above the recipe. Pass another file with `-c/--config`.
 
-For documentation on `kaboa.yaml`, please refer to the [API specifiction](../api/#kaboa.config).
+For documentation on `kaboa.yaml`, please refer to the [API specifiction](api.md#kaboa.config).
 
 This is the default configuration dumped by `kaboa config --default`:
 
-```yaml
-labels:
-  ingredients: Ingredients
-  cookware: Cookware
-  steps: Steps
-  ingredient: Ingredient
-  amount: Amount
-  used_in: Steps
-  approximate: ca.
-metadata:
-  allow:
-  - .*
-  deny: []
-  labels: {}
-markdown:
-  ingredient: '**{name}**'
-  cookware: '*{name}*'
-html:
-  css: null
-  extra-css: ''
-  css-files: []
-  extra-css-files: []
-```
+<!-- DEFAULT_CONFIG -->
 
 The stylesheet of the HTML output is the default one, unless `css` or `css-files`
 replace it. `extra-css` and `extra-css-files` are added at the end. The options can
