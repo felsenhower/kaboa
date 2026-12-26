@@ -47,15 +47,4 @@ Print the current config as yaml. Can be used with `--default` to get the defaul
 
 `show` and `compile` read the nearest `kaboa.yaml` above the recipe. Pass another file with `-c/--config`.
 
-For documentation on `kaboa.yaml`, please refer to the [API specifiction](api.md#kaboa.config).
-
-This is the default configuration dumped by `kaboa config --default`:
-
-<!-- DEFAULT_CONFIG -->
-
-The stylesheet of the HTML output is the default one, unless `css` or `css-files`
-replace it. `extra-css` and `extra-css-files` are added at the end. The options can
-be combined: `css` comes before the `css-files`, and `extra-css` before the
-`extra-css-files`. Relative paths in `css-files` and `extra-css-files` are relative
-to the configuration file. `kaboa config` shows the content of these files instead
-of their names.
+For more info, see [Configuration](config.md).

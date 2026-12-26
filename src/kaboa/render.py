@@ -338,16 +338,46 @@ def render_markdown_with_spans(recipe: Recipe, *, config: Config | None = None) 
 
 _CSS = """\
 :root {
---kaboa-ingredient: hsl(30deg 100% 45%);
---kaboa-cookware: hsl(190deg 100% 30%);
---kaboa-ingredient-bg: rgb(from var(--kaboa-ingredient) r g b / 12%);
---kaboa-cookware-bg: rgb(from var(--kaboa-cookware) r g b / 12%);
+    --kaboa-ingredient: hsl(30deg 100% 45%);
+    --kaboa-cookware: hsl(190deg 100% 30%);
+    --kaboa-ingredient-bg: rgb(from var(--kaboa-ingredient) r g b / 12%);
+    --kaboa-cookware-bg: rgb(from var(--kaboa-cookware) r g b / 12%);
 }
-body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
-table { border-collapse: collapse; margin: 1rem 0; }
-th, td { border: 1px solid #ccc; padding: 0.25rem 0.75rem; text-align: left; }
-.kaboa-ingredient { color: var(--kaboa-ingredient); background-color: var(--kaboa-ingredient-bg); font-weight: 600; border-radius: 6px; padding: 1px 6px; }
-.kaboa-cookware { color: var(--kaboa-cookware); background-color: var(--kaboa-cookware-bg); font-weight: 600; border-radius: 6px; padding: 1px 6px; }
+
+body {
+    font-family: system-ui, sans-serif;
+    max-width: 48rem;
+    margin: 2rem auto;
+    padding: 0 1rem;
+    line-height: 1.5;
+}
+
+table {
+    border-collapse: collapse;
+    margin: 1rem 0;
+}
+
+th, td {
+    border: 1px solid #ccc;
+    padding: 0.25rem 0.75rem;
+    text-align: left;
+}
+
+.kaboa-ingredient {
+    color: var(--kaboa-ingredient);
+    background-color: var(--kaboa-ingredient-bg);
+    font-weight: 600;
+    border-radius: 6px;
+    padding: 1px 6px;
+}
+
+.kaboa-cookware {
+    color: var(--kaboa-cookware);
+    background-color: var(--kaboa-cookware-bg);
+    font-weight: 600;
+    border-radius: 6px;
+    padding: 1px 6px;
+}
 """
 
 
