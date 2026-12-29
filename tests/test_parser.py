@@ -41,6 +41,41 @@ def test_no_frontmatter():
     assert len(recipe.steps) == 1
 
 
+def test_html_comments_do_not_create_steps_or_usages():
+    source = "Mix.\n\n<!-- @salt -> @dough\n\n$! #pot @{ -->\n\nBake."
+    recipe = parse(source)
+    assert [s.text for s in recipe.steps] == ["Mix.", "Bake."]
+    assert not recipe.ingredients and not recipe.cookware
+    assert not recipe.warnings
+
+
+def test_inline_comment_keeps_source_spans():
+    source = "---\ntitle: '<!-- YAML -->'\n---\nMix <!-- @egg\n\n#pan -->@flour."
+    recipe = parse(source)
+    assert recipe.metadata["title"] == "<!-- YAML -->"
+    (step,) = recipe.steps
+    (flour,) = step.ingredients
+    assert not step.cookware
+    assert step.text == source[step.start :]
+    start, end = flour.used_at
+    assert source[step.start + start : step.start + end] == "@flour"
+
+
+def test_diagnostic_after_multiline_comment_uses_original_source():
+    source = "Mix <!-- @{\n\nnow --> in #{pot = 2}."
+    with pytest.raises(KaboaSyntaxError) as info:
+        parse(source, "soup.kaboa")
+    assert info.value.source == source
+    assert source[slice(*info.value.span)] == "= 2"
+    assert "soup.kaboa:3:18" in info.value.render()
+
+
+def test_comment_inside_heading_is_not_part_of_title():
+    recipe = parse("# Hot <!-- #pot -->Chocolate\n\nStir.")
+    assert recipe.title == "Hot Chocolate"
+    assert not recipe.cookware
+
+
 def test_steps():
     recipe = parse(INSTANT_COFFEE)
     assert [names(s.ingredients) for s in recipe.steps] == [
