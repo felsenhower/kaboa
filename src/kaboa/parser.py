@@ -22,6 +22,7 @@ from kaboa.amounts import (
 from kaboa.errors import KaboaSyntaxError, KaboaWarning
 
 _FRONTMATTER_CLOSE = re.compile(r"^---[ \t]*\r?$", re.MULTILINE)
+HTML_COMMENT = re.compile(r"(?<!\\)<!--.*?-->", re.DOTALL)
 _STEP_SEPARATOR = re.compile(r"\n\s*\n")
 # Candidate starts only; not after a word character (e-mail addresses, `&#39;`) or a backslash (escape).
 _START = re.compile(r"(?<![\w&\\])[@#](?=[^\W\d]|\{)")
@@ -259,14 +260,17 @@ def split_frontmatter(
     return data, min(closing.end() + 1, len(source))
 
 
-def _split_steps(source: str, body_start: int) -> Iterator[tuple[int, int]]:
-    cursor = body_start
-    for separator in [*_STEP_SEPARATOR.finditer(source, body_start), None]:
-        end = separator.start() if separator else len(source)
-        chunk = source[cursor:end]
+def _split_steps(source: str, body_start: int) -> Iterator[tuple[int, str]]:
+    # Mask even the newlines inside comments before looking for blank lines.
+    # Matching the original length keeps every span relative to the source.
+    body = HTML_COMMENT.sub(lambda m: " " * len(m[0]), source[body_start:])
+    cursor = 0
+    for separator in [*_STEP_SEPARATOR.finditer(body), None]:
+        end = separator.start() if separator else len(body)
+        chunk = body[cursor:end]
         if stripped := chunk.strip():
             lead = cursor + len(chunk) - len(chunk.lstrip())
-            yield lead, lead + len(stripped)
+            yield body_start + lead, stripped
         if separator:
             cursor = separator.end()
 
@@ -505,9 +509,8 @@ def _check_declaration(
         pos = element.used_at[1]
 
 
-def _parse_step(source: str, start: int, end: int, path: str | None) -> Step:
-    text = source[start:end]
-    step = Step(text, start)
+def _parse_step(source: str, start: int, text: str, path: str | None) -> Step:
+    step = Step(source[start : start + len(text)], start)
     for hidden in _HIDDEN.finditer(text):
         line_end = text.find("\n", hidden.end())
         line_end = len(text) if line_end == -1 else line_end
@@ -549,14 +552,13 @@ def _parse_step(source: str, start: int, end: int, path: str | None) -> Step:
                 )
             )
         pos = element.used_at[1]
-    _apply_arrow(source, start, step, path)
+    _apply_arrow(source, text, step, path)
     _classify(step)
     return step
 
 
-def _apply_arrow(source: str, offset: int, step: Step, path: str | None) -> None:
+def _apply_arrow(source: str, text: str, step: Step, path: str | None) -> None:
     """Find the `->` of a step and mark the ingredients after it as produced."""
-    text = step.text
     masked = list(text)
     elements = [u.used_at for u in step.ingredients] + [
         u.used_at for u in step.cookware
@@ -572,7 +574,7 @@ def _apply_arrow(source: str, offset: int, step: Step, path: str | None) -> None
         return KaboaSyntaxError(
             message,
             source,
-            (offset + span[0], offset + span[1]),
+            (step.start + span[0], step.start + span[1]),
             label,
             path=path,
             help="write `\\->` for a literal arrow",
@@ -614,7 +616,8 @@ def _classify(step: Step) -> None:
         visible.append(step.text[pos:start])
         pos = end
     visible.append(step.text[pos:])
-    lines = [line for line in "".join(visible).split("\n") if line.strip()]
+    text = HTML_COMMENT.sub("", "".join(visible))
+    lines = [line for line in text.split("\n") if line.strip()]
     if not lines:
         step.kind = "declaration"
     elif len(lines) == 1 and (atx := _ATX_HEADING.match(lines[0])):
@@ -830,8 +833,8 @@ def parse(source: str, path: str | None = None) -> Recipe:
     """Parse a recipe; raises `KaboaSyntaxError` on malformed elements."""
     metadata, body_start = split_frontmatter(source, path)
     steps = [
-        _parse_step(source, start, end, path)
-        for start, end in _split_steps(source, body_start)
+        _parse_step(source, start, text, path)
+        for start, text in _split_steps(source, body_start)
     ]
     ingredients: dict[str, Ingredient] = {}
     cookware: dict[str, Cookware] = {}

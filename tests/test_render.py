@@ -195,6 +195,11 @@ def test_markdown_has_no_empty_sections():
     assert render_markdown(parse("Stir.")) == "## Steps\n\n1. Stir.\n"
 
 
+def test_markdown_skips_comments_when_numbering_steps_and_rendering_text():
+    recipe = parse("Mix.\n\n<!-- Note.\n\nMore notes. -->\n\nBa<!-- 1\n\n2 -->ke.")
+    assert render_markdown(recipe) == "## Steps\n\n1. Mix.\n\n2. Bake.\n"
+
+
 def test_markdown_removes_hidden_lines_without_splitting_the_step():
     markdown = render_markdown(parse("Add @a.\n  $! @b\nStir @b."))
     assert markdown.endswith("1. Add **a**.\n   Stir **b**.\n")

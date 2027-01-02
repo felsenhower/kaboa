@@ -136,6 +136,8 @@ Kaboa doesn't have a special comment syntax, so you can simply use HTML comments
 Mince the @{garlic = 3:cloves}. <!-- this was originally 2 cloves... -->
 ```
 
+A comment can span several lines, including blank lines. Kaboa skips the entire comment when counting steps and reading ingredients, cookware, and arrows.
+
 ## Metadata
 
 [YAML frontmatter](https://docs.github.com/en/contributing/writing-for-github-docs/using-yaml-frontmatter) is supported.

@@ -11,6 +11,7 @@ from bs4.formatter import HTMLFormatter
 from kaboa.amounts import format_amount, total
 from kaboa.config import Config, MarkdownConfig, MetadataConfig
 from kaboa.parser import (
+    HTML_COMMENT,
     HTML_HEADING,
     CookwareUsage,
     IngredientUsage,
@@ -207,9 +208,9 @@ def _transpile(step: Step, style: Style, recipe: Recipe) -> str:
     pieces = []
     position = 0
     for start, end, replacement in sorted(edits):
-        pieces += [text[position:start], replacement]
+        pieces += [HTML_COMMENT.sub("", text[position:start]), replacement]
         position = end
-    pieces.append(text[position:])
+    pieces.append(HTML_COMMENT.sub("", text[position:]))
     return "".join(pieces).strip()
 
 
